@@ -5,7 +5,7 @@
 #define DETOUR_JMP32_SIZE 5
 #define DETOUR_JMP64_SIZE 14
 
-#define DETOUR_MAP_SIZE 0x1000
+#define DETOUR_MAP_SIZE 0x4000
 
 typedef struct _GHSDK_DetourReloc
 {
@@ -203,7 +203,7 @@ static void* detourMapNear(uint64_t Anchor, size_t Size)
                 continue;
 
             void* Addr = 0;
-            int res = sceKernelMmap((void*)Hints[i], Size, VM_PROT_ALL, 0x1000 | 0x2, -1, 0, &Addr);
+            int res = sceKernelMmap((void*)Hints[i], Size, VM_PROT_READ | VM_PROT_WRITE, 0x1000 | 0x2, -1, 0, &Addr);
 
             if (res < 0 || Addr == 0)
                 continue;
@@ -281,12 +281,13 @@ public:
             return false;
         }
 
+        const int writableProtection = VM_PROT_READ | VM_PROT_WRITE;
         const int protectResult = sceKernelMprotect(
-            (void*)pageStart, pageEnd - pageStart, VM_PROT_ALL);
+            (void*)pageStart, pageEnd - pageStart, writableProtection);
         if (protectResult < 0) {
             dbgPrint("[Detour] mprotect failed pages=%p-%p size=0x%zX old=0x%X new=0x%X result=0x%X",
                 (void*)pageStart, (void*)pageEnd, pageEnd - pageStart,
-                protection, VM_PROT_ALL, protectResult);
+                protection, writableProtection, protectResult);
             return false;
         }
 
@@ -403,7 +404,7 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
 
     if (!mapPtr)
     {
-        int res = sceKernelMmap(0, DETOUR_MAP_SIZE, VM_PROT_ALL, 0x1000 | 0x2, -1, 0, &mapPtr);
+        int res = sceKernelMmap(0, DETOUR_MAP_SIZE, VM_PROT_READ | VM_PROT_WRITE, 0x1000 | 0x2, -1, 0, &mapPtr);
 
         if (res < 0 || mapPtr == 0)
         {
@@ -473,6 +474,19 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
         return 0;
     }
 
+    // PS5 enforces W^X: construct the trampoline while RW, then make it RX.
+    // Never request a simultaneous writable+executable mapping.
+    __builtin___clear_cache((char*)mapPtr, (char*)mapPtr + DETOUR_MAP_SIZE);
+    const int stubProtection = sceKernelMprotect(
+        mapPtr, DETOUR_MAP_SIZE, VM_PROT_READ | VM_PROT_EXECUTE);
+    if (stubProtection < 0)
+    {
+        dbgPrint("[Detour] could not make trampoline executable at %p (0x%X)",
+            mapPtr, stubProtection);
+        sceKernelMunmap(mapPtr, DETOUR_MAP_SIZE);
+        return 0;
+    }
+
     uint8_t Patch[DETOUR_MAX_PATCH];
     memset(Patch, 0x90, patchSize);
 
@@ -486,12 +500,16 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
 
     if (!detourWriteVerified((void*)functionPtr, Patch, patchSize))
     {
+        // The target is still RW here; roll back even if verification failed.
+        memcpy((void*)functionPtr, This->original, patchSize);
+        __builtin___clear_cache((char*)functionPtr, (char*)functionPtr + patchSize);
         if (OutStub)
             *OutStub = 0;
 
         sceKernelMunmap(mapPtr, DETOUR_MAP_SIZE);
         return 0;
     }
+    __builtin___clear_cache((char*)functionPtr, (char*)functionPtr + patchSize);
 
     This->functionPtr = (void*)functionPtr;
     This->hookPtr = hookPtr;
