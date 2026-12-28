@@ -81,4 +81,10 @@ typedef struct ScePadData {
     uint8_t deviceUniqueData[12];
 } ScePadData;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 int scePadReadState(int32_t handle, ScePadData* data);
+#ifdef __cplusplus
+}
+#endif
