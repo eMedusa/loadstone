@@ -132,7 +132,7 @@ static std::atomic<uint32_t> g_down{ 0 };
 static std::atomic<uint32_t> g_pressed{ 0 };
 static uint32_t g_hidden = 0;                      // stays hidden from the game until it is let go
 
-static ScePthreadMutex g_pickLock;
+static OrbisPthreadMutex g_pickLock;
 static std::string g_pick;                         // as listed: "name.gsc", or a menu folder
 static std::string g_pickMain;                     // the file that stands in for the entry script
 static std::string g_pickDir;                      // the menu folder, empty for a loose script
@@ -394,7 +394,7 @@ static bool readFolder(const char* path, std::vector<dirName>& out) {
 }
 
 static bool isFile(const std::string& path) {
-    SceKernelStat st;
+    OrbisKernelStat st;
     return sceKernelStat(path.c_str(), &st) >= 0 && !SCE_KERNEL_S_ISDIR(st.st_mode);
 }
 
@@ -722,7 +722,7 @@ int scePadReadState_h(int32_t handle, ScePadData* data) {
 
 // The entry script comes from the picked menu. A menu folder can also hold other scripts it replaces, under their full
 // game paths in lowercase; they only apply while that menu is picked.
-bool pickerScript(const char* name, char* path, size_t cap, SceKernelStat* st) {
+bool pickerScript(const char* name, char* path, size_t cap, OrbisKernelStat* st) {
     if (g_game->id != T6_MP)
         return false;
 
