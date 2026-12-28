@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <new>
 
-#include <kernel.h>
+#include <orbis/libkernel.h>
 
 namespace
 {
