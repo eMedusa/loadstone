@@ -113,11 +113,11 @@ bool safeStrStr(uintptr_t addr, const char* target, size_t maxScan)
 
 char* readWholeFile(const char* path, size_t* outSize, size_t maxSize)
 {
-    int fd = sceKernelOpen(path, SCE_KERNEL_O_RDONLY, 0);
+    int fd = sceKernelOpen(path, 0, 0);
     if (fd < 0)
         return nullptr;
 
-    SceKernelStat st;
+    OrbisKernelStat st;
     if (sceKernelFstat(fd, &st) < 0 || st.st_size < 0 || (uint64_t)st.st_size > maxSize)
     {
         sceKernelClose(fd);
@@ -232,7 +232,7 @@ void dbgPrint(const char* fmt, ...)
     if (len >= (int)sizeof(msg))
         len = (int)sizeof(msg) - 1;
 
-    int fd = sceKernelOpen("/data/Loadstone/log.txt", SCE_KERNEL_O_WRONLY | SCE_KERNEL_O_CREAT | SCE_KERNEL_O_APPEND, 0777);
+    int fd = sceKernelOpen("/data/Loadstone/log.txt", 0x0001 | 0x0200 | 0x0008, 0777);
     if (fd < 0)
         return;
 
