@@ -9,6 +9,7 @@ $Sdk = Join-Path $Root "external\nexHEN_Plugins_SDK"
 $Out = Join-Path $Root "build\nexhen"
 $ObjDir = Join-Path $Out "obj"
 $Elf = Join-Path $Out "Loadstone.elf"
+$Oelf = Join-Path $Out "Loadstone.oelf"
 $Prx = Join-Path $Out "Loadstone.prx"
 
 $Clang = Join-Path $LLVM_BIN "clang.exe"
@@ -107,10 +108,21 @@ $LinkArgs = @(
 if ($LASTEXITCODE -ne 0) { throw "Link failed (exit $LASTEXITCODE)" }
 
 Write-Host "[PACKAGE] Loadstone.prx"
-& $Fself "-in=$Elf" "-out=$Prx" "--lib=$Prx" "--paid" "0x3800000000000011"
+$env:OO_PS4_TOOLCHAIN = $OO_PS4_TOOLCHAIN
+if (Test-Path -LiteralPath $Oelf) { Remove-Item -LiteralPath $Oelf -Force }
+if (Test-Path -LiteralPath $Prx) { Remove-Item -LiteralPath $Prx -Force }
+& $Fself "-in=$Elf" "-out=$Oelf" "--lib=$Prx"
 if ($LASTEXITCODE -ne 0) { throw "create-fself failed (exit $LASTEXITCODE)" }
+if (-not (Test-Path -LiteralPath $Oelf) -or (Get-Item -LiteralPath $Oelf).Length -le 0) {
+    throw "create-fself did not produce a valid intermediate OELF: $Oelf"
+}
+if (-not (Test-Path -LiteralPath $Prx) -or (Get-Item -LiteralPath $Prx).Length -le 0) {
+    throw "create-fself did not produce a non-empty PRX: $Prx"
+}
 
 Write-Host "[SUCCESS] Build artifacts:"
 Write-Host "  ELF: $Elf"
+Write-Host "  OELF: $Oelf"
 Write-Host "  PRX: $Prx"
+Write-Host ("  PRX size: " + (Get-Item -LiteralPath $Prx).Length + " bytes")
 Write-Host "Build success does not prove runtime compatibility. Do not load until the BO2 hook path is validated on the target title."
