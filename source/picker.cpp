@@ -1,4 +1,10 @@
 #include "headers.hpp"
+#if __has_include(<dlfcn.h>)
+#include <dlfcn.h>
+#define LOADSTONE_PICKER_HAS_DLFCN 1
+#else
+#define LOADSTONE_PICKER_HAS_DLFCN 0
+#endif
 #include "picker.hpp"
 
 #include <math.h>
@@ -812,6 +818,29 @@ void pickerStart() {
             }
         }
     }
+
+#if LOADSTONE_PICKER_HAS_DLFCN
+    // On PS5, sceKernelDlsym can reject symbols from runtime-loaded system
+    // PRXs. Try the process-global dynamic-linker scope as a fallback.
+    if (!padReadState) {
+        void* globalSymbol = dlsym(RTLD_DEFAULT, "scePadReadState");
+        if (globalSymbol) {
+            void* regionStart = nullptr;
+            void* regionEnd = nullptr;
+            int protection = 0;
+            const int query = sceKernelQueryMemoryProtection(
+                globalSymbol, &regionStart, &regionEnd, &protection);
+            if (query == 0 && (protection & 4) != 0) {
+                padReadState = globalSymbol;
+                dbgPrint("[Picker] resolved scePadReadState through global dlsym at %p",
+                    globalSymbol);
+            } else {
+                dbgPrint("[Picker] global dlsym returned non-executable/unmapped address %p (query=0x%X prot=0x%X)",
+                    globalSymbol, query, protection);
+            }
+        }
+    }
+#endif
 
     if (g_padModule < 0 || !padReadState) {
         dbgPrint("[Picker] libScePad export unavailable; picker input disabled");
