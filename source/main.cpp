@@ -1044,6 +1044,60 @@ void* DB_FindXAssetHeader_h(int type, const char* asset, uint64_t arg3, uint64_t
 // This build only inventories modules and probes loading the Pad library.
 // It never initializes a controller, installs hooks, inspects game offsets,
 // or modifies game memory.
+static void diagnosticProbeBO2Functions() {
+    const uint64_t base = getBaseAddress();
+    dbgPrint("[Diagnostic] executable base=%p", (void*)base);
+    if (!base) {
+        dbgPrint("[Diagnostic] no executable base; skipping BO2 function probes");
+        return;
+    }
+
+    detectAndNotifyGame();
+    if (!g_game || g_game->id != T6_MP) {
+        dbgPrint("[Diagnostic] BO2 MP signature not confirmed; game-function probes skipped");
+        return;
+    }
+
+    struct functionProbe {
+        const char* name;
+        uint64_t offset;
+    };
+
+    static const functionProbe probes[] = {
+        { "DB_FindXAssetHeader", g_game->DB_FindXAssetHeader },
+        { "R_EndFrame", 0x771FD0 },
+        { "R_RegisterMaterial", 0x767C90 },
+        { "DrawQuad", 0x7715C0 },
+        { "UI_GetFontHandle", 0x3CB650 },
+        { "UI_TextWidth", 0x3CB790 },
+        { "UI_DrawText", 0x3CB800 },
+        { "CL_DrawStretchPic", 0x10A970 },
+    };
+
+    for (const functionProbe& probe : probes) {
+        const uintptr_t address = (uintptr_t)(base + probe.offset);
+        void* regionStart = nullptr;
+        void* regionEnd = nullptr;
+        int protection = 0;
+        const int query = sceKernelQueryMemoryProtection(
+            (void*)address, &regionStart, &regionEnd, &protection);
+
+        if (query != 0 || !regionStart || !regionEnd ||
+            address < (uintptr_t)regionStart || address + 16 > (uintptr_t)regionEnd ||
+            (protection & 1) == 0) {
+            dbgPrint("[Diagnostic] BO2 %s offset=0x%llX address=%p map=0x%X prot=0x%X range=%p-%p INVALID",
+                probe.name, (unsigned long long)probe.offset, (void*)address,
+                query, protection, regionStart, regionEnd);
+            continue;
+        }
+
+        const uint8_t* bytes = (const uint8_t*)address;
+        dbgPrint("[Diagnostic] BO2 %s offset=0x%llX address=%p prot=0x%X bytes=%02X %02X %02X %02X %02X %02X %02X %02X",
+            probe.name, (unsigned long long)probe.offset, (void*)address, protection,
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]);
+    }
+}
+
 static void diagnosticListModules(const char* phase) {
     OrbisKernelModule modules[256] = {};
     size_t moduleCount = 0;
@@ -1080,7 +1134,8 @@ static void diagnosticListModules(const char* phase) {
 
 void* start_thread(void*) {
     remove("/data/Loadstone/log.txt");
-    dbgPrint("[Diagnostic] module probe only; no controller init or game hooks");
+    dbgPrint("[Diagnostic] module and BO2 function probes only; no controller init or game hooks");
+    diagnosticProbeBO2Functions();
 
     diagnosticListModules("before");
 
