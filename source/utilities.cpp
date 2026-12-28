@@ -8,27 +8,20 @@ uint64_t getBaseAddress()
     if (cached)
         return cached;
 
-    SceKernelVirtualQueryInfo info;
-    void* address = nullptr;
+    // nexHEN's process-info implementation uses this same main-module segment
+    // as the executable base on both Orbis and Prospero.
+    OrbisKernelModuleInfo info = {};
+    info.size = sizeof(info);
 
-    while (sceKernelVirtualQuery(address, SCE_KERNEL_VQ_FIND_NEXT, &info, sizeof(info)) >= 0)
-    {
-        uintptr_t s = (uintptr_t)info.start;
-        uintptr_t e = (uintptr_t)info.end;
+    if (sceKernelGetModuleInfo(0, &info) < 0)
+        return 0;
 
-        if (e <= s)
-            break;
+    const uintptr_t base = (uintptr_t)info.segmentInfo[0].address;
+    if (!quickPtr(base))
+        return 0;
 
-        address = (void*)e;
-
-        if (info.protection == 5 && !strcmp(info.name, "executable"))
-        {
-            cached = s;
-            return cached;
-        }
-    }
-
-    return 0;
+    cached = base;
+    return cached;
 }
 
 uintptr_t readableEnd(uintptr_t addr, size_t need)
@@ -38,20 +31,23 @@ uintptr_t readableEnd(uintptr_t addr, size_t need)
     if (addr + need < addr)
         return 0;
 
-    SceKernelVirtualQueryInfo info;
     uintptr_t end = 0;
     uintptr_t probe = addr;
 
     for (int hop = 0; hop < 8; ++hop)
     {
-        if (sceKernelVirtualQuery((void*)probe, 0, &info, sizeof(info)) < 0)
+        void* regionStart = nullptr;
+        void* regionEnd = nullptr;
+        int protection = 0;
+
+        if (sceKernelQueryMemoryProtection((void*)probe, &regionStart, &regionEnd, &protection) != 0)
             break;
 
-        if ((info.protection & 1) == 0)
+        if ((protection & 1) == 0)
             break;
 
-        uintptr_t s = (uintptr_t)info.start;
-        uintptr_t e = (uintptr_t)info.end;
+        const uintptr_t s = (uintptr_t)regionStart;
+        const uintptr_t e = (uintptr_t)regionEnd;
 
         if (e <= s)
             break;
