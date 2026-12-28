@@ -1041,9 +1041,8 @@ void* DB_FindXAssetHeader_h(int type, const char* asset, uint64_t arg3, uint64_t
 }
 
 #ifdef LOADSTONE_DIAGNOSTIC_ONLY
-// This build only inventories modules and probes loading the Pad library.
-// It never initializes a controller, installs hooks, inspects game offsets,
-// or modifies game memory.
+// This build probes mode evidence and runs a detour self-test against a
+// private scratch page. It never patches a game function or initializes input.
 static void diagnosticProbeBO2Functions() {
     const uint64_t base = getBaseAddress();
     dbgPrint("[Diagnostic] executable base=%p", (void*)base);
@@ -1098,6 +1097,52 @@ static void diagnosticProbeBO2Functions() {
     }
 }
 
+static void diagnosticDetourHookTarget() {}
+
+// Exercise the detour writer/decoder/restore path using plugin-owned scratch
+// memory. This verifies attach + detach mechanics without touching BO2 code.
+static void diagnosticDetourSelfTest() {
+    constexpr size_t pageSize = 0x4000;
+    void* page = nullptr;
+    const int mapped = sceKernelMmap(nullptr, pageSize, VM_PROT_ALL,
+        0x1000 | 0x2, -1, 0, &page);
+    if (mapped < 0 || !page) {
+        dbgPrint("[Diagnostic] detour self-test: scratch mmap failed 0x%X", mapped);
+        return;
+    }
+
+    memset(page, 0x90, pageSize);
+    uint8_t original[14];
+    memcpy(original, page, sizeof(original));
+
+    detour test = {};
+    void* stub = nullptr;
+    void* result = detourAttach(&test, (uint64_t)page,
+        (void*)&diagnosticDetourHookTarget, &stub);
+
+    if (!result || !test.installed || !stub) {
+        dbgPrint("[Diagnostic] detour self-test: ATTACH FAILED (no game memory changed)");
+        sceKernelMunmap(page, pageSize);
+        return;
+    }
+
+    dbgPrint("[Diagnostic] detour self-test: attach PASS patch=%zu stub=%p",
+        test.patchSize, stub);
+    detourDetach(&test);
+
+    if (test.installed) {
+        // Keep the page mapped if restoration failed; unmapping a live patched
+        // target would hide the failure and leave a dangling detour.
+        dbgPrint("[Diagnostic] detour self-test: DETACH FAILED; scratch page retained");
+        return;
+    }
+
+    const bool restored = memcmp(page, original, sizeof(original)) == 0;
+    dbgPrint("[Diagnostic] detour self-test: restore %s",
+        restored ? "PASS" : "FAIL");
+    sceKernelMunmap(page, pageSize);
+}
+
 static void diagnosticListModules(const char* phase) {
     OrbisKernelModule modules[256] = {};
     size_t moduleCount = 0;
@@ -1134,8 +1179,9 @@ static void diagnosticListModules(const char* phase) {
 
 void* start_thread(void*) {
     remove("/data/Loadstone/log.txt");
-    dbgPrint("[Diagnostic] module and BO2 function probes only; no controller init or game hooks");
+    dbgPrint("[Diagnostic] mode evidence + BO2 mapping probes; scratch detour self-test only; no game hooks");
     diagnosticProbeBO2Functions();
+    diagnosticDetourSelfTest();
 
     diagnosticListModules("before");
 
