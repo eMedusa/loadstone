@@ -7,4 +7,4 @@ void pickerStart();
 void pickerStop();
 
 // The path of the picked menu's copy of the script name, if it has one.
-bool pickerScript(const char* name, char* path, size_t cap, SceKernelStat* st);
+bool pickerScript(const char* name, char* path, size_t cap, OrbisKernelStat* st);
