@@ -1084,12 +1084,21 @@ void* start_thread(void*) {
 
     diagnosticListModules("before");
 
-    // Pad is exposed as a PRX library, not sysmodule ID 0x24 (which is invalid).
-    // Load the system library by its path, but do not initialize or call its API.
-    const int padLoadResult = sceKernelLoadStartModule(
-        "/system/common/lib/libScePad.sprx", 0, nullptr, 0, nullptr, nullptr);
-    dbgPrint("[Diagnostic] sceKernelLoadStartModule(libScePad) result=0x%X",
-        padLoadResult);
+    // Pad is a system PRX. System libraries are addressed through the
+    // title's filesystem sandbox word; do not pass the internal sysmodule
+    // handle (0x80000024) to sceSysmoduleLoadModule.
+    const char* sandboxWord = sceKernelGetFsSandboxRandomWord();
+    char padPath[128] = {};
+    int padLoadResult = -1;
+    if (sandboxWord && sandboxWord[0]) {
+        snprintf(padPath, sizeof(padPath), "/%s/common/lib/libScePad.sprx",
+            sandboxWord);
+        // Load only: no scePadInit, controller open, or game hooks.
+        padLoadResult = (int)sceKernelLoadStartModule(
+            padPath, 0, nullptr, 0, nullptr, nullptr);
+    }
+    dbgPrint("[Diagnostic] sceKernelLoadStartModule(%s) result=0x%X",
+        padPath[0] ? padPath : "(no sandbox word)", padLoadResult);
 
     diagnosticListModules("after");
     return nullptr;
