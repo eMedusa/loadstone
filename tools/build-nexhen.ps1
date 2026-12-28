@@ -1,12 +1,13 @@
 param(
     [string]$OO_PS4_TOOLCHAIN = $(if ($env:OO_PS4_TOOLCHAIN) { $env:OO_PS4_TOOLCHAIN } else { "C:\OpenOrbis\OpenOrbis\PS4Toolchain" }),
-    [string]$LLVM_BIN = $(if ($env:LLVM_BIN) { $env:LLVM_BIN } else { "C:\Program Files\LLVM\bin" })
+    [string]$LLVM_BIN = $(if ($env:LLVM_BIN) { $env:LLVM_BIN } else { "C:\Program Files\LLVM\bin" }),
+    [switch]$DiagnosticOnly
 )
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Sdk = Join-Path $Root "external\nexHEN_Plugins_SDK"
-$Out = Join-Path $Root "build\nexhen"
+$Out = Join-Path $Root $(if ($DiagnosticOnly) { "build\nexhen-diagnostic" } else { "build\nexhen" })
 $ObjDir = Join-Path $Out "obj"
 $Elf = Join-Path $Out "Loadstone.elf"
 $Oelf = Join-Path $Out "Loadstone.oelf"
@@ -46,8 +47,9 @@ $TargetFlags = @(
     "-I", (Join-Path $Root "source\compat"),
     "-I", (Join-Path $Sdk "include")
 )
-$CFlags = $TargetFlags + @("-std=c11", "-O2")
-$CXXFlags = $TargetFlags + @("-std=c++20", "-stdlib=libc++", "-O2", "-frtti", "-fexceptions")
+$DiagnosticFlags = if ($DiagnosticOnly) { @("-D_DEBUG=1", "-DLOADSTONE_DIAGNOSTIC_ONLY=1") } else { @() }
+$CFlags = $TargetFlags + $DiagnosticFlags + @("-std=c11", "-O2")
+$CXXFlags = $TargetFlags + $DiagnosticFlags + @("-std=c++20", "-stdlib=libc++", "-O2", "-frtti", "-fexceptions")
 
 function Get-ObjectPath([string]$File, [string]$Prefix) {
     $relative = $File.Substring($Root.Length).TrimStart('\','/')
@@ -124,4 +126,8 @@ Write-Host "  ELF: $Elf"
 Write-Host "  OELF: $Oelf"
 Write-Host "  PRX: $Prx"
 Write-Host ("  PRX size: " + (Get-Item -LiteralPath $Prx).Length + " bytes")
-Write-Host "Build success does not prove runtime compatibility. Do not load until the BO2 hook path is validated on the target title."
+if ($DiagnosticOnly) {
+    Write-Host "DIAGNOSTIC ONLY: this PRX only lists loaded modules and resolves the pad export; it installs no hooks and modifies no game memory."
+} else {
+    Write-Host "Build success does not prove runtime compatibility. Do not load until the BO2 hook path is validated on the target title."
+}
