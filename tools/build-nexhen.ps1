@@ -92,7 +92,6 @@ $LinkArgs = @(
 ) + $Objects.ToArray() + @(
     $Crt,
     "-lSceSysmodule",
-    "-lScePad",
     "-lkernel",
     "-lc++",
     "-lc++abi",
