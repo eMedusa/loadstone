@@ -248,9 +248,67 @@ static bool detourInRel32Range(uint64_t From, uint64_t To)
     return Displacement >= INT32_MIN && Displacement <= INT32_MAX;
 }
 
+// Temporarily make the target's mapped pages readable/writable/executable while
+// decoding and installing a hook. Restore the title's original protection on exit.
+class detourProtection
+{
+public:
+    detourProtection() : start_(0), size_(0), original_(0), active_(false) {}
+
+    bool open(void* address, size_t length)
+    {
+        if (!address || !length || (uintptr_t)address + length < (uintptr_t)address)
+            return false;
+
+        void* regionStart = nullptr;
+        void* regionEnd = nullptr;
+        int protection = 0;
+
+        if (sceKernelQueryMemoryProtection(address, &regionStart, &regionEnd, &protection) != 0 ||
+            protection == 0)
+            return false;
+
+        const uintptr_t pageStart = (uintptr_t)address & ~0x3FFFULL;
+        const uintptr_t pageEnd = ((uintptr_t)address + length + 0x3FFFULL) & ~0x3FFFULL;
+
+        if (pageEnd <= pageStart || pageStart < (uintptr_t)regionStart ||
+            pageEnd > (uintptr_t)regionEnd)
+            return false;
+
+        if (sceKernelMprotect((void*)pageStart, pageEnd - pageStart, VM_PROT_ALL) < 0)
+            return false;
+
+        start_ = pageStart;
+        size_ = pageEnd - pageStart;
+        original_ = protection;
+        active_ = true;
+        return true;
+    }
+
+    void close()
+    {
+        if (!active_)
+            return;
+
+        const int result = sceKernelMprotect((void*)start_, size_, original_);
+        if (result < 0)
+            dbgPrint("[Detour] failed to restore page protection at 0x%llX (0x%X)",
+                (unsigned long long)start_, result);
+
+        active_ = false;
+    }
+
+    ~detourProtection() { close(); }
+
+private:
+    uintptr_t start_;
+    size_t size_;
+    int original_;
+    bool active_;
+};
+
 static bool detourWriteVerified(void* Address, const uint8_t* Bytes, size_t Size)
 {
-    sceKernelMprotect(Address, Size, VM_PROT_ALL);
     memcpy(Address, Bytes, Size);
 
     if (memcmp(Address, Bytes, Size) != 0)
@@ -291,6 +349,14 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
     }
 
     memset(This, 0, sizeof(*This));
+
+    detourProtection protection;
+    if (!protection.open((void*)functionPtr, DETOUR_MAX_PATCH))
+    {
+        dbgPrint("[Detour] could not safely open target pages at 0x%llX",
+            (unsigned long long)functionPtr);
+        return 0;
+    }
 
     {
         const uint8_t* b = (const uint8_t*)functionPtr;
@@ -436,8 +502,18 @@ void detourDetach(detour* This)
     if (!This || !This->installed)
         return;
 
-    detourWriteVerified(This->functionPtr, This->original, This->patchSize);
+    detourProtection protection;
+    if (!protection.open(This->functionPtr, This->patchSize))
+    {
+        dbgPrint("[Detour] could not safely restore target pages at 0x%llX",
+            (unsigned long long)(uintptr_t)This->functionPtr);
+        return;
+    }
 
+    if (!detourWriteVerified(This->functionPtr, This->original, This->patchSize))
+        return;
+
+    protection.close();
     sceKernelUsleep(20000);
 
     sceKernelMunmap(This->mapPtr, This->mapSize);
