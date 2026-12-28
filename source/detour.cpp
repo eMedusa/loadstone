@@ -262,19 +262,33 @@ public:
         void* regionEnd = nullptr;
         int protection = 0;
 
-        if (sceKernelQueryMemoryProtection(address, &regionStart, &regionEnd, &protection) != 0 ||
-            protection == 0)
+        const int queryResult = sceKernelQueryMemoryProtection(
+            address, &regionStart, &regionEnd, &protection);
+        if (queryResult != 0 || protection == 0) {
+            dbgPrint("[Detour] protection query failed addr=%p len=0x%zX result=0x%X prot=0x%X range=%p-%p",
+                address, length, queryResult, protection, regionStart, regionEnd);
             return false;
+        }
 
         const uintptr_t pageStart = (uintptr_t)address & ~0x3FFFULL;
         const uintptr_t pageEnd = ((uintptr_t)address + length + 0x3FFFULL) & ~0x3FFFULL;
 
         if (pageEnd <= pageStart || pageStart < (uintptr_t)regionStart ||
-            pageEnd > (uintptr_t)regionEnd)
+            pageEnd > (uintptr_t)regionEnd) {
+            dbgPrint("[Detour] page range rejected addr=%p len=0x%zX pages=%p-%p map=%p-%p prot=0x%X",
+                address, length, (void*)pageStart, (void*)pageEnd,
+                regionStart, regionEnd, protection);
             return false;
+        }
 
-        if (sceKernelMprotect((void*)pageStart, pageEnd - pageStart, VM_PROT_ALL) < 0)
+        const int protectResult = sceKernelMprotect(
+            (void*)pageStart, pageEnd - pageStart, VM_PROT_ALL);
+        if (protectResult < 0) {
+            dbgPrint("[Detour] mprotect failed pages=%p-%p size=0x%zX old=0x%X new=0x%X result=0x%X",
+                (void*)pageStart, (void*)pageEnd, pageEnd - pageStart,
+                protection, VM_PROT_ALL, protectResult);
             return false;
+        }
 
         start_ = pageStart;
         size_ = pageEnd - pageStart;
