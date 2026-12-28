@@ -10,7 +10,7 @@
 
 #include <orbis/libkernel.h>
 
-#include "hde64.h"
+#include "HDE64.h"
 #include "detour.hpp"
 #include "definitions.hpp"
 #include "utilities.hpp"
