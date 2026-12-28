@@ -8,7 +8,7 @@
 
 #include <vector>
 
-#include <kernel.h>
+#include <orbis/libkernel.h>
 
 #include "hde64.h"
 #include "detour.hpp"
