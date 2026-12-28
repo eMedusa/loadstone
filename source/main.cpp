@@ -1041,9 +1041,9 @@ void* DB_FindXAssetHeader_h(int type, const char* asset, uint64_t arg3, uint64_t
 }
 
 #ifdef LOADSTONE_DIAGNOSTIC_ONLY
-// This build only inventories modules and tests whether the title can load
-// the Pad system module. It never initializes a controller, installs hooks,
-// inspects game offsets, or modifies game memory.
+// This build only inventories modules and probes loading the Pad library.
+// It never initializes a controller, installs hooks, inspects game offsets,
+// or modifies game memory.
 extern "C" int sceSysmoduleLoadModule(uint16_t moduleId);
 
 static void diagnosticListModules(const char* phase) {
@@ -1086,10 +1086,12 @@ void* start_thread(void*) {
 
     diagnosticListModules("before");
 
-    // SCE_SYSMODULE_PAD is 0x24 on PS5. Loading the system module is
-    // intentionally isolated to this diagnostic build; no pad API is called.
-    const int padLoadResult = sceSysmoduleLoadModule(0x24);
-    dbgPrint("[Diagnostic] sceSysmoduleLoadModule(PAD=0x24) result=0x%X", padLoadResult);
+    // Pad is exposed as a PRX library, not sysmodule ID 0x24 (which is invalid).
+    // Load the system library by its path, but do not initialize or call its API.
+    const int padLoadResult = sceKernelLoadStartModule(
+        "/system/common/lib/libScePad.sprx", 0, nullptr, 0, nullptr, nullptr);
+    dbgPrint("[Diagnostic] sceKernelLoadStartModule(libScePad) result=0x%X",
+        padLoadResult);
 
     diagnosticListModules("after");
     return nullptr;
