@@ -47,7 +47,7 @@ $TargetFlags = @(
     "-I", (Join-Path $Sdk "include")
 )
 $CFlags = $TargetFlags + @("-std=c11", "-O2")
-$CXXFlags = $TargetFlags + @("-std=c++20", "-O2", "-frtti", "-fexceptions")
+$CXXFlags = $TargetFlags + @("-std=c++20", "-stdlib=libc++", "-O2", "-frtti", "-fexceptions")
 
 function Get-ObjectPath([string]$File, [string]$Prefix) {
     $relative = $File.Substring($Root.Length).TrimStart('\','/')
