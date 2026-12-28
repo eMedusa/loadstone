@@ -259,31 +259,15 @@ static bool matches(const gameInfo& entry)
     return hasValidOffset(address) && safeStrStr(address, entry.detectText);
 }
 
-// Not in the SDK headers: the kernel's module record, 352 bytes.
-struct moduleInfo
-{
-    size_t size;
-    char name[256];
-    struct { void* address; uint32_t size; int32_t protection; } segments[4];
-    uint32_t segmentCount;
-    uint8_t fingerprint[20];
-};
-static_assert(sizeof(moduleInfo) == 352, "layout the kernel expects");
-
-using getModuleInfo_t = int (*)(int module, moduleInfo* info);
-
 // Black Ops II names its executables after the mode: codmp.elf is multiplayer, codzm.elf is zombies.
+// Use the OpenOrbis libkernel declaration directly; loading libkernel.sprx and resolving its own
+// export dynamically is unnecessary and can fail in a title plugin.
 static game gameByProgramName()
 {
-    moduleInfo info = {};
+    OrbisKernelModuleInfo info = {};
     info.size = sizeof(info);
 
-    // exported by libkernel but not by the SDK's import library
-    getModuleInfo_t getModuleInfo = nullptr;
-    const int kernel = sceKernelLoadStartModule("libkernel.sprx", 0, nullptr, 0, nullptr, nullptr);
-
-    if (kernel < 0 || sceKernelDlsym(kernel, "sceKernelGetModuleInfo", (void**)&getModuleInfo) < 0 ||
-        !getModuleInfo || getModuleInfo(0, &info) < 0)
+    if (sceKernelGetModuleInfo(0, &info) < 0)
         return NONE;
 
     dbgPrint("Program: %s", info.name);
