@@ -786,8 +786,35 @@ void pickerStart() {
             resolveResult);
     }
 
+    // PS5 titles may not enumerate the system Pad PRX until it is explicitly
+    // loaded. The diagnostic build verified that this sandbox path returns a
+    // positive module handle; resolve the export from that handle directly.
     if (g_padModule < 0 || !padReadState) {
-        dbgPrint("[Picker] loaded libScePad module/export not found; picker input disabled");
+        const char* sandboxWord = sceKernelGetFsSandboxRandomWord();
+        char padPath[128] = {};
+        if (sandboxWord && sandboxWord[0]) {
+            snprintf(padPath, sizeof(padPath), "/%s/common/lib/libScePad.sprx",
+                sandboxWord);
+            const int loaded = (int)sceKernelLoadStartModule(
+                padPath, 0, nullptr, 0, nullptr, nullptr);
+            dbgPrint("[Picker] load Pad PRX %s -> 0x%X", padPath, loaded);
+
+            if (loaded > 0) {
+                void* symbol = nullptr;
+                const int resolved = sceKernelDlsym(
+                    loaded, "scePadReadState", &symbol);
+                dbgPrint("[Picker] Pad handle=%d scePadReadState dlsym=0x%X symbol=%p",
+                    loaded, resolved, symbol);
+                if (resolved >= 0 && symbol) {
+                    g_padModule = loaded;
+                    padReadState = symbol;
+                }
+            }
+        }
+    }
+
+    if (g_padModule < 0 || !padReadState) {
+        dbgPrint("[Picker] libScePad export unavailable; picker input disabled");
         g_padModule = -1;
         return;
     }
