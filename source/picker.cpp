@@ -369,7 +369,7 @@ static bool readFolder(const char* path, std::vector<dirName>& out) {
 
     out.clear();
 
-    const int fd = sceKernelOpen(path, SCE_KERNEL_O_RDONLY | SCE_KERNEL_O_DIRECTORY, 0);
+    const int fd = sceKernelOpen(path, 0x00020000, 0);
     if (fd < 0) {
         dbgPrint("[Picker] could not open %s (0x%X)", path, fd);
         return false;
@@ -395,7 +395,7 @@ static bool readFolder(const char* path, std::vector<dirName>& out) {
 
 static bool isFile(const std::string& path) {
     OrbisKernelStat st;
-    return sceKernelStat(path.c_str(), &st) >= 0 && !SCE_KERNEL_S_ISDIR(st.st_mode);
+    return sceKernelStat(path.c_str(), &st) >= 0 && !(((st.st_mode) & 0170000) == 0040000);
 }
 
 // A folder is a menu if it has the entry script (by its file name or its full game path), or just one .gsc file.
@@ -742,7 +742,7 @@ bool pickerScript(const char* name, char* path, size_t cap, OrbisKernelStat* st)
     }
     scePthreadMutexUnlock(&g_pickLock);
 
-    return n > 0 && (size_t)n < cap && sceKernelStat(path, st) >= 0 && !SCE_KERNEL_S_ISDIR(st->st_mode);
+    return n > 0 && (size_t)n < cap && sceKernelStat(path, st) >= 0 && !(((st->st_mode) & 0170000) == 0040000);
 }
 
 void pickerStart() {
