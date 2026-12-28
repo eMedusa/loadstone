@@ -99,6 +99,8 @@ $LinkArgs = @(
     "-lm",
     "-lpthread",
     "-lSceLibcInternal",
+    "-lc",
+    "-lkernel",
     "-o", $Elf
 )
 & $Ld @LinkArgs
