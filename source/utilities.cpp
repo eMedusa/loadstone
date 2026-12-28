@@ -255,6 +255,25 @@ static bool matches(const gameInfo& entry)
     return hasValidOffset(address) && safeStrStr(address, entry.detectText);
 }
 
+// A mode marker alone is not enough: all three BO2 mode entries currently use
+// the same text token. Require the corresponding DB function offset to land in
+// a readable + executable mapping before accepting that candidate.
+static bool executableFunctionCandidate(const gameInfo& entry)
+{
+    const uintptr_t address = rebaseAddress(entry.DB_FindXAssetHeader);
+    void* regionStart = nullptr;
+    void* regionEnd = nullptr;
+    int protection = 0;
+
+    if (!quickPtr(address) ||
+        sceKernelQueryMemoryProtection((void*)address, &regionStart, &regionEnd, &protection) != 0)
+        return false;
+
+    return regionStart && regionEnd &&
+        address >= (uintptr_t)regionStart && address + 16 <= (uintptr_t)regionEnd &&
+        (protection & 1) != 0 && (protection & 4) != 0;
+}
+
 // Black Ops II names its executables after the mode: codmp.elf is multiplayer, codzm.elf is zombies.
 // Use the OpenOrbis libkernel declaration directly; loading libkernel.sprx and resolving its own
 // export dynamically is unnecessary and can fail in a title plugin.
@@ -278,21 +297,67 @@ static game gameByProgramName()
 
 void detectAndNotifyGame()
 {
+    g_game = nullptr;
     const game named = gameByProgramName();
 
-    for (const gameInfo& entry : gameTable)
-    {
-        // a named program is only ever that entry, and only if this is the version the addresses are for
-        if ((named == NONE || entry.id == named) && matches(entry))
-        {
-            g_game = &entry;
+    // BO2's PS5 package reports its main module as eboot.bin, not codmp.elf
+    // or codzm.elf. In that case, evaluate every mode candidate instead of
+    // accepting the first shared "ui_multiplayer" marker in gameTable.
+    if (named == T6_MP || named == T6_ZM) {
+        for (const gameInfo& entry : gameTable) {
+            if (entry.id != named)
+                continue;
+
+            const bool marker = matches(entry);
+            const bool function = executableFunctionCandidate(entry);
+            dbgPrint("[Detect] %s named-mode checks: marker=%d DB executable=%d",
+                entry.label, marker, function);
+            if (marker && function)
+                g_game = &entry;
             break;
+        }
+    }
+    else if (named == NONE) {
+        const gameInfo* t6Candidate = nullptr;
+        int t6Matches = 0;
+
+        for (const gameInfo& entry : gameTable) {
+            if (entry.id != T6_SP && entry.id != T6_ZM && entry.id != T6_MP)
+                continue;
+
+            const bool marker = matches(entry);
+            const bool function = executableFunctionCandidate(entry);
+            dbgPrint("[Detect] %s evidence: marker=%d DB executable=%d",
+                entry.label, marker, function);
+
+            if (marker && function) {
+                t6Candidate = &entry;
+                ++t6Matches;
+            }
+        }
+
+        if (t6Matches == 1)
+            g_game = t6Candidate;
+        else if (t6Matches > 1)
+            dbgPrint("[Detect] BO2 mode ambiguous: %d candidates passed; refusing hooks", t6Matches);
+    }
+
+    // Keep the existing named-title detection for non-BO2 games. T6 modes are
+    // excluded here so a generic marker can never silently select the first one.
+    if (!g_game && named == NONE) {
+        for (const gameInfo& entry : gameTable) {
+            if (entry.id == T6_SP || entry.id == T6_ZM || entry.id == T6_MP)
+                continue;
+            if (matches(entry)) {
+                g_game = &entry;
+                break;
+            }
         }
     }
 
     if (!g_game)
     {
-        dbgPrint("Unsupported title detected!");
+        dbgPrint("Unsupported or ambiguous title/mode detected; hooks disabled");
         return;
     }
 
