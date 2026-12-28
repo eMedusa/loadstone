@@ -1040,6 +1040,51 @@ void* DB_FindXAssetHeader_h(int type, const char* asset, uint64_t arg3, uint64_t
     return original;
 }
 
+#ifdef LOADSTONE_DIAGNOSTIC_ONLY
+// This build only inventories the title process. It deliberately does not
+// inspect game offsets, install detours, or modify game memory.
+void* start_thread(void*) {
+    remove("/data/Loadstone/log.txt");
+    dbgPrint("[Diagnostic] inventory-only build; no game hooks will be installed");
+
+    OrbisKernelModule modules[256] = {};
+    size_t moduleCount = 0;
+    const int listResult = sceKernelGetModuleList(modules, sizeof(modules), &moduleCount);
+    dbgPrint("[Diagnostic] sceKernelGetModuleList result=0x%X count=%zu", listResult, moduleCount);
+
+    if (listResult < 0 || moduleCount > sizeof(modules) / sizeof(modules[0])) {
+        dbgPrint("[Diagnostic] module list unavailable or truncated");
+        return nullptr;
+    }
+
+    for (size_t i = 0; i < moduleCount; ++i) {
+        OrbisKernelModuleInfo info = {};
+        info.size = sizeof(info);
+        const int infoResult = sceKernelGetModuleInfo(modules[i], &info);
+        if (infoResult < 0) {
+            dbgPrint("[Diagnostic] module[%zu] handle=%d info failed=0x%X",
+                i, (int)modules[i], infoResult);
+            continue;
+        }
+
+        dbgPrint("[Diagnostic] module[%zu] handle=%d name=%s",
+            i, (int)modules[i], info.name[0] ? info.name : "(unnamed)");
+
+        if (strstr(info.name, "Pad") || strstr(info.name, "pad")) {
+            void* symbol = nullptr;
+            const int symbolResult = sceKernelDlsym((int32_t)modules[i], "scePadReadState", &symbol);
+            dbgPrint("[Diagnostic] pad candidate %s dlsym=0x%X symbol=%p",
+                info.name, symbolResult, symbol);
+        }
+    }
+
+    return nullptr;
+}
+
+void* stop_thread(void*) {
+    return nullptr;
+}
+#else
 void* start_thread(void*) {
     remove("/data/Loadstone/log.txt");
 
@@ -1081,6 +1126,8 @@ void* stop_thread(void*) {
 
     return nullptr;
 }
+
+#endif
 
 static bool g_pluginStarted = false;
 
