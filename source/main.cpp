@@ -69,7 +69,7 @@ static const char* modeFolder() {
 
 static bool scriptFileExists(char* path, size_t cap, const char* file, OrbisKernelStat* st) {
     return scriptPath(path, cap, modeFolder(), file) &&
-        sceKernelStat(path, st) >= 0 && !SCE_KERNEL_S_ISDIR(st->st_mode);
+        sceKernelStat(path, st) >= 0 && !(((st->st_mode) & 0170000) == 0040000);
 }
 
 static bool findScriptOverride(const char* tag, const char* name, char* path, size_t cap, OrbisKernelStat* st) {
@@ -457,7 +457,7 @@ static const char* t8CompileFile(const char* path, size_t size, const char* name
 
     std::vector<char> source(size);
     size_t got = 0;
-    const int fd = sceKernelOpen(path, SCE_KERNEL_O_RDONLY, 0);
+    const int fd = sceKernelOpen(path, 0, 0);
     while (fd >= 0 && got < size) {
         const ssize_t r = sceKernelRead(fd, &source[got], size - got);
         if (r <= 0)
@@ -673,7 +673,7 @@ static char* t8ReadAddon(t8Addon& addon, const char* anchor) {
         got = size;
     }
     else {
-        const int fd = sceKernelOpen(path, SCE_KERNEL_O_RDONLY, 0);
+        const int fd = sceKernelOpen(path, 0, 0);
         while (fd >= 0 && got < size) {
             const ssize_t r = sceKernelRead(fd, memory + got, size - got);
             if (r <= 0)
@@ -763,7 +763,7 @@ static scriptFile* iw6LoadScript(const char* name, const scriptFile* original) {
 
     static char file[1024 * 1024];
     const size_t size = (size_t)st.st_size;
-    int fd = size <= sizeof(file) ? sceKernelOpen(path, SCE_KERNEL_O_RDONLY, 0) : -1;
+    int fd = size <= sizeof(file) ? sceKernelOpen(path, 0, 0) : -1;
     const bool read = fd >= 0 && sceKernelRead(fd, file, size) == (ssize_t)size;
     if (fd >= 0)
         sceKernelClose(fd);
@@ -829,7 +829,7 @@ static scriptFile* h1LoadScript(const char* name, const scriptFile* original) {
 
     static char file[1024 * 1024];
     const size_t size = (size_t)st.st_size;
-    int fd = size <= sizeof(file) ? sceKernelOpen(path, SCE_KERNEL_O_RDONLY, 0) : -1;
+    int fd = size <= sizeof(file) ? sceKernelOpen(path, 0, 0) : -1;
     const bool read = fd >= 0 && sceKernelRead(fd, file, size) == (ssize_t)size;
     if (fd >= 0)
         sceKernelClose(fd);
