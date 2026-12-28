@@ -1082,21 +1082,66 @@ void* stop_thread(void*) {
     return nullptr;
 }
 
+static bool g_pluginStarted = false;
+
+static int runLifecycle(void* (*entry)(void*), const char* name)
+{
+    ScePthread thread;
+    const int created = scePthreadCreate(&thread, nullptr, entry, nullptr, name);
+    if (created != 0) {
+        dbgPrint("[Lifecycle] could not create %s thread (0x%X)", name, created);
+        return -1;
+    }
+
+    const int joined = scePthreadJoin(thread, nullptr);
+    if (joined != 0) {
+        dbgPrint("[Lifecycle] could not join %s thread (0x%X)", name, joined);
+        return -1;
+    }
+
+    return 0;
+}
+
+static int loadPlugin()
+{
+    if (g_pluginStarted)
+        return 0;
+
+    if (runLifecycle(start_thread, "Loadstone Init") != 0)
+        return -1;
+
+    g_pluginStarted = true;
+    return 0;
+}
+
+static int unloadPlugin()
+{
+    if (!g_pluginStarted)
+        return 0;
+
+    if (runLifecycle(stop_thread, "Loadstone Fini") != 0)
+        return -1;
+
+    g_pluginStarted = false;
+    return 0;
+}
+
 extern "C" {
-    int module_start(size_t argc, const void* args) {
-        ScePthread thread;
-
-        scePthreadCreate(&thread, nullptr, start_thread, nullptr, "Loadstone Init");
-        scePthreadJoin(thread, nullptr);
-
+    // The nexHEN CRT calls module_start/module_stop for the PRX itself.
+    // nexHEN's plugin loader calls plugin_load/plugin_unload for activation.
+    int32_t module_start(int64_t argc, const void* args) {
         return 0;
     }
 
-    int module_stop(size_t argc, const void* args) {
-        ScePthread thread;
-        scePthreadCreate(&thread, nullptr, stop_thread, nullptr, "Loadstone Fini");
-        scePthreadJoin(thread, nullptr);
+    int32_t module_stop(int64_t argc, const void* args) {
+        return unloadPlugin();
+    }
 
-        return 0;
+    int32_t plugin_load(int32_t argc, const char* argv[]) {
+        return loadPlugin();
+    }
+
+    int32_t plugin_unload(int32_t argc, const char* argv[]) {
+        return unloadPlugin();
     }
 }
