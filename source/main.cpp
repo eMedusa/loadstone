@@ -1044,8 +1044,6 @@ void* DB_FindXAssetHeader_h(int type, const char* asset, uint64_t arg3, uint64_t
 // This build only inventories modules and probes loading the Pad library.
 // It never initializes a controller, installs hooks, inspects game offsets,
 // or modifies game memory.
-extern "C" int sceSysmoduleLoadModule(uint16_t moduleId);
-
 static void diagnosticListModules(const char* phase) {
     OrbisKernelModule modules[256] = {};
     size_t moduleCount = 0;
