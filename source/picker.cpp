@@ -752,20 +752,42 @@ void pickerStart() {
 
     scePthreadMutexInit(&g_pickLock, nullptr, "Picker");
 
-    // Hook the shared libScePad implementation, not this PRX's private PLT
-    // entry. Patching the local import stub would never see BO2's pad calls.
-    g_padModule = sceKernelLoadStartModule("libScePad.sprx", 0, nullptr, 0, nullptr, nullptr);
-    if (g_padModule < 0) {
-        dbgPrint("[Picker] could not load libScePad.sprx (0x%X)", g_padModule);
-        g_padModule = -1;
+    // Resolve the pad module already loaded in this title process. This avoids
+    // loading a second system-library instance and hooks the implementation
+    // actually used by the running game.
+    OrbisKernelModule modules[256] = {};
+    size_t moduleCount = 0;
+    const int listResult = sceKernelGetModuleList(modules, sizeof(modules), &moduleCount);
+    if (listResult < 0 || moduleCount > sizeof(modules) / sizeof(modules[0])) {
+        dbgPrint("[Picker] could not enumerate title modules (0x%X, count %zu)",
+            listResult, moduleCount);
         return;
     }
 
     void* padReadState = nullptr;
-    const int resolveResult = sceKernelDlsym(g_padModule, "scePadReadState", &padReadState);
-    if (resolveResult < 0 || !padReadState) {
-        dbgPrint("[Picker] could not resolve scePadReadState (0x%X)", resolveResult);
-        sceKernelStopUnloadModule(g_padModule, 0, nullptr, 0, nullptr, nullptr);
+    for (size_t i = 0; i < moduleCount; ++i) {
+        OrbisKernelModuleInfo info = {};
+        info.size = sizeof(info);
+        if (sceKernelGetModuleInfo(modules[i], &info) < 0)
+            continue;
+
+        if (strcmp(info.name, "libScePad") != 0 &&
+            strcmp(info.name, "libScePad.prx") != 0 &&
+            strcmp(info.name, "libScePad.sprx") != 0)
+            continue;
+
+        const int resolveResult = sceKernelDlsym((int32_t)modules[i], "scePadReadState", &padReadState);
+        if (resolveResult >= 0 && padReadState) {
+            g_padModule = (int32_t)modules[i];
+            break;
+        }
+
+        dbgPrint("[Picker] libScePad found but scePadReadState resolution failed (0x%X)",
+            resolveResult);
+    }
+
+    if (g_padModule < 0 || !padReadState) {
+        dbgPrint("[Picker] loaded libScePad module/export not found; picker input disabled");
         g_padModule = -1;
         return;
     }
@@ -773,7 +795,6 @@ void pickerStart() {
     createDetour(scePadReadState, (uint64_t)padReadState);
     if (!scePadReadState_d.installed) {
         dbgPrint("[Picker] controller hook was not installed");
-        sceKernelStopUnloadModule(g_padModule, 0, nullptr, 0, nullptr, nullptr);
         g_padModule = -1;
         return;
     }
@@ -786,10 +807,5 @@ void pickerStop() {
     removeDetour(R_EndFrame);
     removeDetour(scePadReadState);
 
-    if (g_padModule >= 0) {
-        const int result = sceKernelStopUnloadModule(g_padModule, 0, nullptr, 0, nullptr, nullptr);
-        if (result < 0)
-            dbgPrint("[Picker] could not release libScePad.sprx reference (0x%X)", result);
-        g_padModule = -1;
-    }
+    g_padModule = -1;
 }
