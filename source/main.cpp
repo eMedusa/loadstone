@@ -1100,6 +1100,25 @@ void* start_thread(void*) {
     dbgPrint("[Diagnostic] sceKernelLoadStartModule(%s) result=0x%X",
         padPath[0] ? padPath : "(no sandbox word)", padLoadResult);
 
+    // sceKernelLoadStartModule returns a module handle on success. Query that
+    // handle directly because the process module-list snapshot may not expose
+    // dynamically loaded system PRXs on this firmware.
+    if (padLoadResult > 0) {
+        OrbisKernelModuleInfo padInfo = {};
+        padInfo.size = sizeof(padInfo);
+        const int infoResult = sceKernelGetModuleInfo(
+            (OrbisKernelModule)padLoadResult, &padInfo);
+        dbgPrint("[Diagnostic] loaded Pad handle=%d getModuleInfo=0x%X name=%s",
+            padLoadResult, infoResult,
+            infoResult == 0 && padInfo.name[0] ? padInfo.name : "(unavailable)");
+
+        void* padReadState = nullptr;
+        const int symbolResult = sceKernelDlsym(
+            (int32_t)padLoadResult, "scePadReadState", &padReadState);
+        dbgPrint("[Diagnostic] loaded Pad scePadReadState dlsym=0x%X symbol=%p",
+            symbolResult, padReadState);
+    }
+
     diagnosticListModules("after");
     return nullptr;
 }
