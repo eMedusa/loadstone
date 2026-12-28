@@ -35,7 +35,6 @@ $TargetFlags = @(
     "--target=x86_64-pc-freebsd12-elf",
     "-D__ORBIS__=1", "-DPS4=1",
     "-D_GNU_SOURCE=1",
-    "-U__FreeBSD__",
     "-D_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE=1",
     "-fPIC", "-funwind-tables",
     "-isysroot", $OO_PS4_TOOLCHAIN,
@@ -91,7 +90,6 @@ $LinkArgs = @(
     "-L", (Join-Path $OO_PS4_TOOLCHAIN "lib")
 ) + $Objects.ToArray() + @(
     $Crt,
-    "-lSceLibcInternal",
     "-lSceSysmodule",
     "-lScePad",
     "-lkernel",
@@ -100,6 +98,7 @@ $LinkArgs = @(
     "-lunwind",
     "-lm",
     "-lpthread",
+    "-lSceLibcInternal",
     "-o", $Elf
 )
 & $Ld @LinkArgs
