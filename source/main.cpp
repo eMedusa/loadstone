@@ -13,7 +13,7 @@ struct scriptOverride {
     int64_t mtimeNsec;
 };
 
-static ScePthreadMutex g_scriptLock;
+static OrbisPthreadMutex g_scriptLock;
 static scriptOverride g_scriptOverrides[128];
 static int g_scriptOverrideCount = 0;
 
@@ -67,12 +67,12 @@ static const char* modeFolder() {
     }
 }
 
-static bool scriptFileExists(char* path, size_t cap, const char* file, SceKernelStat* st) {
+static bool scriptFileExists(char* path, size_t cap, const char* file, OrbisKernelStat* st) {
     return scriptPath(path, cap, modeFolder(), file) &&
         sceKernelStat(path, st) >= 0 && !SCE_KERNEL_S_ISDIR(st->st_mode);
 }
 
-static bool findScriptOverride(const char* tag, const char* name, char* path, size_t cap, SceKernelStat* st) {
+static bool findScriptOverride(const char* tag, const char* name, char* path, size_t cap, OrbisKernelStat* st) {
     const bool entryScript =
         g_game->script && !strcasecmp(name, g_game->script);
 
@@ -89,7 +89,7 @@ static bool findScriptOverride(const char* tag, const char* name, char* path, si
     return found;
 }
 
-static void* cachedScript(const char* name, const SceKernelStat& st, scriptOverride** slot) {
+static void* cachedScript(const char* name, const OrbisKernelStat& st, scriptOverride** slot) {
     for (int i = 0; i < g_scriptOverrideCount; ++i) {
         scriptOverride* entry = &g_scriptOverrides[i];
 
@@ -110,7 +110,7 @@ static void* cachedScript(const char* name, const SceKernelStat& st, scriptOverr
     return nullptr;
 }
 
-static void cacheScript(scriptOverride* slot, const char* name, void* asset, const SceKernelStat& st) {
+static void cacheScript(scriptOverride* slot, const char* name, void* asset, const OrbisKernelStat& st) {
     if (slot == &g_scriptOverrides[g_scriptOverrideCount])
         ++g_scriptOverrideCount;
 
@@ -123,7 +123,7 @@ static void cacheScript(scriptOverride* slot, const char* name, void* asset, con
 
 static rawFile* t5LoadScript(const char* name) {
     char path[512];
-    SceKernelStat st;
+    OrbisKernelStat st;
 
     if (!findScriptOverride("T5", name, path, sizeof(path), &st))
         return nullptr;
@@ -187,7 +187,7 @@ static rawFile* t5LoadScript(const char* name) {
 
 static scriptParseTree* t6LoadScript(const char* name) {
     char path[512];
-    SceKernelStat st;
+    OrbisKernelStat st;
 
     // a picked script is cached under its own path, so going back and forth between scripts does not mix them up
     const bool picked = pickerScript(name, path, sizeof(path), &st);
@@ -324,7 +324,7 @@ static void t7LoadScript(const char* name, scriptParseTree* tree) {
             entry = &g_t7Overrides[i];
 
     char path[512];
-    SceKernelStat st;
+    OrbisKernelStat st;
 
     if (!findScriptOverride("T7", name, path, sizeof(path), &st)) {
         if (entry && tree->buffer == entry->installed)
@@ -363,8 +363,8 @@ static void t7LoadScript(const char* name, scriptParseTree* tree) {
 
     if (len < 0x48 || *(const uint64_t*)data != GSC_MAGIC_T7) {
         compileJob job = { name, data, len, nullptr, 0 };
-        ScePthreadAttr attr;
-        ScePthread thread;
+        OrbisPthreadAttr attr;
+        OrbisPthread thread;
         scePthreadAttrInit(&attr);
         scePthreadAttrSetstacksize(&attr, 2 * 1024 * 1024);
 
@@ -428,8 +428,8 @@ static void* iwCompileThread(void* arg) {
 static const char* iwCompileSource(const char* tag, iwCompile_t compile, const char* name,
                                    const char* source, size_t length, size_t* outLength) {
     iwJob work = { compile, { name, source, length, nullptr, 0 } };
-    ScePthreadAttr attr;
-    ScePthread thread;
+    OrbisPthreadAttr attr;
+    OrbisPthread thread;
     scePthreadAttrInit(&attr);
     scePthreadAttrSetstacksize(&attr, 2 * 1024 * 1024);
 
@@ -522,7 +522,7 @@ static void t8LoadScript(scriptParseTreeT8* tree) {
     snprintf(file, sizeof(file), "%s", strrchr(g_game->script, '/') + 1);
 
     char path[512];
-    SceKernelStat st;
+    OrbisKernelStat st;
 
     const bool isSource = scriptPath(path, sizeof(path), "mp/", file) && sceKernelStat(path, &st) >= 0;
     const size_t fileLen = strlen(file);
@@ -632,7 +632,7 @@ static bool t8IsLinked(uint32_t side, uint64_t name) {
 // Read straight into its own mapping: the game's malloc heap is too small for a menu.
 static char* t8ReadAddon(t8Addon& addon, const char* anchor) {
     char path[512];
-    SceKernelStat st;
+    OrbisKernelStat st;
 
     // "<file>" without its last letter is the source, which wins
     char sourceFile[64];
@@ -740,7 +740,7 @@ static void t8HookLinker() {
 }
 
 // "<name>.gsc" (source) wins over "<name>" (compiled or source).
-static bool findIwScript(const char* tag, const char* name, char* path, size_t cap, SceKernelStat* st) {
+static bool findIwScript(const char* tag, const char* name, char* path, size_t cap, OrbisKernelStat* st) {
     char source[512];
     const int n = snprintf(source, sizeof(source), "%s.gsc", name);
 
@@ -756,7 +756,7 @@ static bool findIwScript(const char* tag, const char* name, char* path, size_t c
 // writes into the bytecode.
 static scriptFile* iw6LoadScript(const char* name, const scriptFile* original) {
     char path[512];
-    SceKernelStat st;
+    OrbisKernelStat st;
 
     if (!original || !findIwScript("IW6", name, path, sizeof(path), &st))
         return nullptr;
@@ -822,7 +822,7 @@ static scriptFile* iw6LoadScript(const char* name, const scriptFile* original) {
 // 2 MB as missing. Built afresh at every link, like Ghosts: the memory goes with the level.
 static scriptFile* h1LoadScript(const char* name, const scriptFile* original) {
     char path[512];
-    SceKernelStat st;
+    OrbisKernelStat st;
 
     if (!original || !findIwScript("H1", name, path, sizeof(path), &st))
         return nullptr;
@@ -1086,7 +1086,7 @@ static bool g_pluginStarted = false;
 
 static int runLifecycle(void* (*entry)(void*), const char* name)
 {
-    ScePthread thread;
+    OrbisPthread thread;
     const int created = scePthreadCreate(&thread, nullptr, entry, nullptr, name);
     if (created != 0) {
         dbgPrint("[Lifecycle] could not create %s thread (0x%X)", name, created);
