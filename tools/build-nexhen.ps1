@@ -75,17 +75,9 @@ foreach ($file in $LoadstoneFiles) {
     $Objects.Add($object)
 }
 
-$SdkFiles = @(
-    Get-ChildItem -LiteralPath (Join-Path $Sdk "source") -Recurse -File |
-    Where-Object { $_.Extension -eq ".c" -and $_.Name -ne "crtprx.c" } |
-    Sort-Object FullName
-)
-foreach ($file in $SdkFiles) {
-    $object = Get-ObjectPath $file.FullName "sdk"
-    Invoke-Compile $Clang $CFlags $file.FullName $object
-    $Objects.Add($object)
-}
-
+# The Loadstone detour and HDE64 implementations are retained. Only the SDK
+# CRT is needed here; compiling the SDK's own Detour/HDE64 sources as well
+# would introduce duplicate decoder symbols and an unused second hook layer.
 $Crt = Join-Path $ObjDir "nexhen_crtprx.o"
 Invoke-Compile $Clang $CFlags (Join-Path $Sdk "source\crtprx.c") $Crt
 
