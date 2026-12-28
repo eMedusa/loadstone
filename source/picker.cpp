@@ -13,6 +13,7 @@ declareDetour(scePadReadState)
 
 static int64_t (*R_EndFrame_s)();
 static int (*scePadReadState_s)(int32_t handle, ScePadData* data);
+static int32_t g_padModule = -1;
 
 // Black Ops II 1.11, codmp.elf, relative to the image base
 #define T6_R_EndFrame           0x771FD0
@@ -751,14 +752,44 @@ void pickerStart() {
 
     scePthreadMutexInit(&g_pickLock, nullptr, "Picker");
 
-    createDetour(scePadReadState, (uint64_t)&scePadReadState);
+    // Hook the shared libScePad implementation, not this PRX's private PLT
+    // entry. Patching the local import stub would never see BO2's pad calls.
+    g_padModule = sceKernelLoadStartModule("libScePad.sprx", 0, nullptr, 0, nullptr, nullptr);
+    if (g_padModule < 0) {
+        dbgPrint("[Picker] could not load libScePad.sprx (0x%X)", g_padModule);
+        g_padModule = -1;
+        return;
+    }
 
-    // without the pad it could never be opened
-    if (scePadReadState_d.installed)
-        createDetour(R_EndFrame, rebaseAddress(T6_R_EndFrame));
+    void* padReadState = nullptr;
+    const int resolveResult = sceKernelDlsym(g_padModule, "scePadReadState", &padReadState);
+    if (resolveResult < 0 || !padReadState) {
+        dbgPrint("[Picker] could not resolve scePadReadState (0x%X)", resolveResult);
+        sceKernelStopUnloadModule(g_padModule, 0, nullptr, 0, nullptr, nullptr);
+        g_padModule = -1;
+        return;
+    }
+
+    createDetour(scePadReadState, (uint64_t)padReadState);
+    if (!scePadReadState_d.installed) {
+        dbgPrint("[Picker] controller hook was not installed");
+        sceKernelStopUnloadModule(g_padModule, 0, nullptr, 0, nullptr, nullptr);
+        g_padModule = -1;
+        return;
+    }
+
+    // without the pad hook the picker could never be opened
+    createDetour(R_EndFrame, rebaseAddress(T6_R_EndFrame));
 }
 
 void pickerStop() {
     removeDetour(R_EndFrame);
     removeDetour(scePadReadState);
+
+    if (g_padModule >= 0) {
+        const int result = sceKernelStopUnloadModule(g_padModule, 0, nullptr, 0, nullptr, nullptr);
+        if (result < 0)
+            dbgPrint("[Picker] could not release libScePad.sprx reference (0x%X)", result);
+        g_padModule = -1;
+    }
 }
