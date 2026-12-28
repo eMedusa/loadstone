@@ -1,5 +1,11 @@
 #include "headers.hpp"
 #include "picker.hpp"
+#if __has_include(<dlfcn.h>)
+#include <dlfcn.h>
+#define LOADSTONE_HAS_DLFCN 1
+#else
+#define LOADSTONE_HAS_DLFCN 0
+#endif
 
 declareDetour(DB_FindXAssetHeader)
 
@@ -1097,23 +1103,42 @@ static void diagnosticProbeBO2Functions() {
     }
 }
 
-static void diagnosticDetourHookTarget() {}
+static int diagnosticDetourHookTarget() { return 99; }
 
-// Exercise the detour writer/decoder/restore path using plugin-owned scratch
-// memory. This verifies attach + detach mechanics without touching BO2 code.
+// Exercise real execution as well as attach/detach using plugin-owned scratch
+// memory. The scratch page is never part of the BO2 executable.
 static void diagnosticDetourSelfTest() {
+    using testFunction = int (*)();
     constexpr size_t pageSize = 0x4000;
     void* page = nullptr;
-    const int mapped = sceKernelMmap(nullptr, pageSize, VM_PROT_ALL,
-        0x1000 | 0x2, -1, 0, &page);
+    const int mapped = sceKernelMmap(nullptr, pageSize,
+        VM_PROT_READ | VM_PROT_WRITE, 0x1000 | 0x2, -1, 0, &page);
     if (mapped < 0 || !page) {
         dbgPrint("[Diagnostic] detour self-test: scratch mmap failed 0x%X", mapped);
         return;
     }
 
     memset(page, 0x90, pageSize);
+    const uint8_t body[] = { 0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3 };
+    memcpy(page, body, sizeof(body));
     uint8_t original[14];
     memcpy(original, page, sizeof(original));
+
+    const int executable = sceKernelMprotect(
+        page, pageSize, VM_PROT_READ | VM_PROT_EXECUTE);
+    if (executable < 0) {
+        dbgPrint("[Diagnostic] detour self-test: scratch RX transition failed 0x%X",
+            executable);
+        sceKernelMunmap(page, pageSize);
+        return;
+    }
+
+    testFunction target = (testFunction)page;
+    if (target() != 42) {
+        dbgPrint("[Diagnostic] detour self-test: original scratch function failed");
+        sceKernelMunmap(page, pageSize);
+        return;
+    }
 
     detour test = {};
     void* stub = nullptr;
@@ -1126,20 +1151,27 @@ static void diagnosticDetourSelfTest() {
         return;
     }
 
-    dbgPrint("[Diagnostic] detour self-test: attach PASS patch=%zu stub=%p",
-        test.patchSize, stub);
-    detourDetach(&test);
+    const int hookedResult = target();
+    const int originalResult = ((testFunction)stub)();
+    dbgPrint("[Diagnostic] detour self-test: attach PASS patch=%zu hooked=%d original=%d",
+        test.patchSize, hookedResult, originalResult);
 
+    detourDetach(&test);
     if (test.installed) {
-        // Keep the page mapped if restoration failed; unmapping a live patched
-        // target would hide the failure and leave a dangling detour.
         dbgPrint("[Diagnostic] detour self-test: DETACH FAILED; scratch page retained");
         return;
     }
 
     const bool restored = memcmp(page, original, sizeof(original)) == 0;
-    dbgPrint("[Diagnostic] detour self-test: restore %s",
-        restored ? "PASS" : "FAIL");
+    const int restoredResult = target();
+    dbgPrint("[Diagnostic] detour self-test: restore bytes=%s execution=%s value=%d",
+        restored ? "PASS" : "FAIL",
+        restoredResult == 42 ? "PASS" : "FAIL", restoredResult);
+    if (!restored || restoredResult != 42) {
+        dbgPrint("[Diagnostic] detour self-test: scratch page retained after restore failure");
+        return;
+    }
+
     sceKernelMunmap(page, pageSize);
 }
 
@@ -1218,6 +1250,10 @@ void* start_thread(void*) {
             (int32_t)padLoadResult, "scePadReadState", &padReadState);
         dbgPrint("[Diagnostic] loaded Pad scePadReadState dlsym=0x%X symbol=%p",
             symbolResult, padReadState);
+#if LOADSTONE_HAS_DLFCN
+        void* globalPadSymbol = dlsym(RTLD_DEFAULT, "scePadReadState");
+        dbgPrint("[Diagnostic] global dlsym scePadReadState symbol=%p", globalPadSymbol);
+#endif
     }
 
     diagnosticListModules("after");
