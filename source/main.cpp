@@ -1041,20 +1041,21 @@ void* DB_FindXAssetHeader_h(int type, const char* asset, uint64_t arg3, uint64_t
 }
 
 #ifdef LOADSTONE_DIAGNOSTIC_ONLY
-// This build only inventories the title process. It deliberately does not
-// inspect game offsets, install detours, or modify game memory.
-void* start_thread(void*) {
-    remove("/data/Loadstone/log.txt");
-    dbgPrint("[Diagnostic] inventory-only build; no game hooks will be installed");
+// This build only inventories modules and tests whether the title can load
+// the Pad system module. It never initializes a controller, installs hooks,
+// inspects game offsets, or modifies game memory.
+extern "C" int sceSysmoduleLoadModule(uint16_t moduleId);
 
+static void diagnosticListModules(const char* phase) {
     OrbisKernelModule modules[256] = {};
     size_t moduleCount = 0;
     const int listResult = sceKernelGetModuleList(modules, sizeof(modules), &moduleCount);
-    dbgPrint("[Diagnostic] sceKernelGetModuleList result=0x%X count=%zu", listResult, moduleCount);
+    dbgPrint("[Diagnostic] %s: sceKernelGetModuleList result=0x%X count=%zu",
+        phase, listResult, moduleCount);
 
     if (listResult < 0 || moduleCount > sizeof(modules) / sizeof(modules[0])) {
-        dbgPrint("[Diagnostic] module list unavailable or truncated");
-        return nullptr;
+        dbgPrint("[Diagnostic] %s: module list unavailable or truncated", phase);
+        return;
     }
 
     for (size_t i = 0; i < moduleCount; ++i) {
@@ -1062,22 +1063,35 @@ void* start_thread(void*) {
         info.size = sizeof(info);
         const int infoResult = sceKernelGetModuleInfo(modules[i], &info);
         if (infoResult < 0) {
-            dbgPrint("[Diagnostic] module[%zu] handle=%d info failed=0x%X",
-                i, (int)modules[i], infoResult);
+            dbgPrint("[Diagnostic] %s: module[%zu] handle=%d info failed=0x%X",
+                phase, i, (int)modules[i], infoResult);
             continue;
         }
 
-        dbgPrint("[Diagnostic] module[%zu] handle=%d name=%s",
-            i, (int)modules[i], info.name[0] ? info.name : "(unnamed)");
+        dbgPrint("[Diagnostic] %s: module[%zu] handle=%d name=%s",
+            phase, i, (int)modules[i], info.name[0] ? info.name : "(unnamed)");
 
         if (strstr(info.name, "Pad") || strstr(info.name, "pad")) {
             void* symbol = nullptr;
             const int symbolResult = sceKernelDlsym((int32_t)modules[i], "scePadReadState", &symbol);
-            dbgPrint("[Diagnostic] pad candidate %s dlsym=0x%X symbol=%p",
-                info.name, symbolResult, symbol);
+            dbgPrint("[Diagnostic] %s: pad candidate %s dlsym=0x%X symbol=%p",
+                phase, info.name, symbolResult, symbol);
         }
     }
+}
 
+void* start_thread(void*) {
+    remove("/data/Loadstone/log.txt");
+    dbgPrint("[Diagnostic] module probe only; no controller init or game hooks");
+
+    diagnosticListModules("before");
+
+    // SCE_SYSMODULE_PAD is 0x24 on PS5. Loading the system module is
+    // intentionally isolated to this diagnostic build; no pad API is called.
+    const int padLoadResult = sceSysmoduleLoadModule(0x24);
+    dbgPrint("[Diagnostic] sceSysmoduleLoadModule(PAD=0x24) result=0x%X", padLoadResult);
+
+    diagnosticListModules("after");
     return nullptr;
 }
 
