@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef enum ScePadButtonDataOffset {
@@ -80,6 +81,20 @@ typedef struct ScePadData {
     uint8_t deviceUniqueDataLen;
     uint8_t deviceUniqueData[12];
 } ScePadData;
+
+#ifdef __cplusplus
+static_assert(offsetof(ScePadData, buttons) == 0, "ScePadData.buttons ABI");
+static_assert(offsetof(ScePadData, leftStick) == 4, "ScePadData.leftStick ABI");
+static_assert(offsetof(ScePadData, analogButtons) == 8, "ScePadData.analogButtons ABI");
+static_assert(offsetof(ScePadData, orientation) == 12, "ScePadData.orientation ABI");
+static_assert(offsetof(ScePadData, touchData) == 52, "ScePadData.touchData ABI");
+static_assert(offsetof(ScePadData, connected) == 76, "ScePadData.connected ABI");
+static_assert(offsetof(ScePadData, timestamp) == 80, "ScePadData.timestamp ABI");
+static_assert(offsetof(ScePadData, extensionUnitData) == 88, "ScePadData.extensionUnitData ABI");
+static_assert(offsetof(ScePadData, connectedCount) == 104, "ScePadData.connectedCount ABI");
+static_assert(offsetof(ScePadData, deviceUniqueData) == 108, "ScePadData.deviceUniqueData ABI");
+static_assert(sizeof(ScePadData) == 120, "ScePadData size ABI");
+#endif
 
 #ifdef __cplusplus
 extern "C" {
