@@ -1206,7 +1206,7 @@ static void diagnosticDetourSelfTest() {
     void* page = (void*)scratchHint;
     dbgPrint("[Diagnostic] detour self-test: near-image scratch hint=%p image=%p",
         page, (void*)imageBase);
-    const int reserved = sceKernelReserveVirtualRange(&page, pageSize, 0, 0x10000);
+    const int reserved = sceKernelReserveVirtualRange(&page, pageSize, 0x10, 0x10000);
     if (reserved != 0 || !page) {
         dbgPrint("[Diagnostic] detour self-test: scratch reserve failed 0x%X", reserved);
         sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
