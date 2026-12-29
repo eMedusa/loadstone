@@ -1195,8 +1195,9 @@ static void diagnosticDetourSelfTest() {
     // reach of this BO2 image (or the reserve check below rejects it).
     const uint64_t imageBase = getBaseAddress();
     const uint64_t scratchHint = 0x70000000ULL;
-    if (!imageBase || imageBase <= scratchHint - 0x7FF00000ULL ||
-        imageBase >= scratchHint + 0x7FF00000ULL) {
+    const uint64_t imageDistance = imageBase > scratchHint
+        ? imageBase - scratchHint : scratchHint - imageBase;
+    if (!imageBase || imageDistance >= 0x7FF00000ULL) {
         dbgPrint("[Diagnostic] detour self-test: known executable window is outside rel32 range image=%p",
             (void*)imageBase);
         sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
