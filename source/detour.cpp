@@ -230,7 +230,7 @@ static void* detourMapNear(uint64_t Anchor, size_t Size, int64_t* OutPhysical)
 
             void* reserved = (void*)Hints[i];
             const int reserveResult = sceKernelReserveVirtualRange(
-                &reserved, allocationSize, 0, 0x10000);
+                &reserved, allocationSize, 0x10, 0x10000);
             if (reserveResult != 0 || !reserved)
                 continue;
 
