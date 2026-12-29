@@ -1209,7 +1209,15 @@ static void diagnosticDetourSelfTest() {
     const int reserved = sceKernelReserveVirtualRange(&page, pageSize, 0, 0x10000);
     if (reserved != 0 || !page) {
         dbgPrint("[Diagnostic] detour self-test: scratch reserve failed 0x%X", reserved);
-        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);        return;
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
+        return;
+    }
+    if ((uint64_t)(uintptr_t)page != scratchHint) {
+        dbgPrint("[Diagnostic] detour self-test: exact scratch address unavailable requested=%p placed=%p; refusing relocated test",
+            (void*)scratchHint, page);
+        sceKernelMunmap(page, pageSize);
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
+        return;
     }
 
     void* mappedPage = page;
@@ -1243,7 +1251,7 @@ static void diagnosticDetourSelfTest() {
     int protectionBefore = 0;
     const int queryBefore = sceKernelQueryMemoryProtection(
         page, &protectionStart, &protectionEnd, &protectionBefore);
-    dbgPrint("[Diagnostic] detour self-test: protection before RX query=0x%X prot=0x%X range=%p-%p",
+    dbgPrint("[Diagnostic] detour self-test: protection before RWX query=0x%X prot=0x%X range=%p-%p",
         queryBefore, protectionBefore, protectionStart, protectionEnd);
     const int executable = sceKernelMprotect(
         page, pageSize,
