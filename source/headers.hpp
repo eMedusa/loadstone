@@ -28,9 +28,9 @@ static inline int loadstoneAllocateDirectMemory(
     if (usedAppPool)
         *usedAppPool = false;
 
-    int result = sceKernelAllocateDirectMemory(
+    const int result = sceKernelAllocateDirectMemory(
         searchStart, searchEnd, length, alignment, memoryType, physicalStart);
-    if (result == 0 || !sceKernelAllocateDirectMemoryForApp)
+    if (result == 0)
         return result;
 
 #if LOADSTONE_HAS_DLFCN
@@ -42,12 +42,12 @@ static inline int loadstoneAllocateDirectMemory(
 
     const int appResult = allocateForApp(
         searchStart, searchEnd, length, alignment, memoryType, physicalStart);
-#else
-    return result;
-#endif
     if (appResult == 0 && usedAppPool)
         *usedAppPool = true;
     return appResult;
+#else
+    return result;
+#endif
 }
 
 #include "HDE64.h"
