@@ -397,8 +397,7 @@ static void t7LoadScript(const char* name, scriptParseTree* tree) {
     if (entry == g_t7Overrides + g_t7OverrideCount)
         ++g_t7OverrideCount;
 
-    *entry = { tree, original, memory, {}, st.st_size, st.st_mtim.tv_sec, st.st_mtim.tv_nsec };
-    snprintf(entry->path, sizeof(entry->path), "%s", path);
+    *entry = { tree, original, memory, {}, st.st_size, st.st_mtim.tv_sec, st.st_mtim.tv_nsec };    snprintf(entry->path, sizeof(entry->path), "%s", path);
     tree->buffer = memory;
 
     dbgPrint("[T7] loaded %s from %s (%zu bytes) at %p", name, path, objectLength, memory);
@@ -797,8 +796,7 @@ static scriptFile* iw6LoadScript(const char* name, const scriptFile* original) {
     scriptFile* script = (scriptFile*)pmemAlloc(sizeof(scriptFile), 8, 2, 5);
     char* data = (char*)pmemAlloc(dataSize + 1, 4, 2, 5);
 
-    if (!script || !data) {
-        dbgPrint("[IW6] load FAILED %s: the game has no script memory left", name);
+    if (!script || !data) {        dbgPrint("[IW6] load FAILED %s: the game has no script memory left", name);
         return nullptr;
     }
 
@@ -1135,7 +1133,7 @@ static void diagnosticDetourSelfTest() {
         availableResult, (unsigned long long)availableOffset, availableSize);
 
     int allocated = INT32_MIN;
-    bool usedAppPool = false;
+
 
     // Allocate strictly inside the exact contiguous range reported above.
     // Probe the common CPU/GPU memory types independently; retain the first
@@ -1197,8 +1195,7 @@ static void diagnosticDetourSelfTest() {
     const int reserved = sceKernelReserveVirtualRange(&page, pageSize, 0, 0x10000);
     if (reserved != 0 || !page) {
         dbgPrint("[Diagnostic] detour self-test: scratch reserve failed 0x%X", reserved);
-        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
-        return;
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);        return;
     }
 
     void* mappedPage = page;
