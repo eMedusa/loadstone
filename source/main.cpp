@@ -1191,7 +1191,19 @@ static void diagnosticDetourSelfTest() {
     dbgPrint("[Diagnostic] detour self-test: allocation source=%s",
         usedAppPool ? "title application pool" : "direct-memory pool");
 
-    void* page = (void*)0x400000000ULL;
+    // Keep the executable scratch mapping within 256 MiB of the title image.
+    // Some title processes restrict executable protection by virtual region;
+    // the previous 16 GiB test address was far outside the image's 2 GiB window.
+    const uint64_t imageBase = getBaseAddress();
+    if (!imageBase || imageBase > UINT64_MAX - 0x10000000ULL - 0xFFFFULL) {
+        dbgPrint("[Diagnostic] detour self-test: invalid image base for near-image scratch mapping");
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
+        return;
+    }
+    const uint64_t scratchHint = (imageBase + 0x10000000ULL + 0xFFFFULL) & ~0xFFFFULL;
+    void* page = (void*)scratchHint;
+    dbgPrint("[Diagnostic] detour self-test: near-image scratch hint=%p image=%p",
+        page, (void*)imageBase);
     const int reserved = sceKernelReserveVirtualRange(&page, pageSize, 0, 0x10000);
     if (reserved != 0 || !page) {
         dbgPrint("[Diagnostic] detour self-test: scratch reserve failed 0x%X", reserved);
