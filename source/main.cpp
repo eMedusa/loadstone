@@ -1109,27 +1109,61 @@ static int diagnosticDetourHookTarget() { return 99; }
 // memory. The scratch page is never part of the BO2 executable.
 static void diagnosticDetourSelfTest() {
     using testFunction = int (*)();
-    constexpr size_t pageSize = 0x4000;
-    void* page = nullptr;
-    const int mapped = sceKernelMmap(nullptr, pageSize,
-        VM_PROT_READ | VM_PROT_WRITE, 0x1000 | 0x2, -1, 0, &page);
-    if (mapped < 0 || !page) {
-        dbgPrint("[Diagnostic] detour self-test: scratch mmap failed 0x%X", mapped);
+    constexpr size_t pageSize = 0x10000;
+    int64_t scratchPhysical = -1;
+    const int64_t directSize = (int64_t)sceKernelGetDirectMemorySize();
+    if (directSize <= 0) {
+        dbgPrint("[Diagnostic] detour self-test: direct-memory size unavailable 0x%llX",
+            (unsigned long long)directSize);
         return;
     }
 
+    const int allocated = sceKernelAllocateDirectMemory(
+        0, directSize, pageSize, 0x10000, 12, &scratchPhysical);
+    if (allocated != 0) {
+        dbgPrint("[Diagnostic] detour self-test: direct-memory allocation failed 0x%X",
+            allocated);
+        return;
+    }
+
+    void* page = (void*)0x400000000ULL;
+    const int reserved = sceKernelReserveVirtualRange(&page, pageSize, 0, 0x10000);
+    if (reserved != 0 || !page) {
+        dbgPrint("[Diagnostic] detour self-test: scratch reserve failed 0x%X", reserved);
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
+        return;
+    }
+
+    void* mappedPage = page;
+    const int mapped = sceKernelMapDirectMemory(
+        &mappedPage, pageSize, VM_PROT_READ | VM_PROT_WRITE,
+        0x10, scratchPhysical, 0x10000);
+    if (mapped != 0 || mappedPage != page) {
+        dbgPrint("[Diagnostic] detour self-test: scratch direct map failed result=0x%X requested=%p actual=%p",
+            mapped, page, mappedPage);
+        if (mapped == 0 && mappedPage)
+            sceKernelMunmap(mappedPage, pageSize);
+        sceKernelMunmap(page, pageSize);
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
+        return;
+    }
+
+    dbgPrint("[Diagnostic] detour self-test: scratch direct memory mapped RW at %p physical=0x%llX",
+        page, (unsigned long long)scratchPhysical);
     memset(page, 0x90, pageSize);
     const uint8_t body[] = { 0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3 };
     memcpy(page, body, sizeof(body));
     uint8_t original[14];
     memcpy(original, page, sizeof(original));
 
+    __builtin___clear_cache((char*)page, (char*)page + pageSize);
     const int executable = sceKernelMprotect(
         page, pageSize, VM_PROT_READ | VM_PROT_EXECUTE);
     if (executable < 0) {
-        dbgPrint("[Diagnostic] detour self-test: scratch RX transition failed 0x%X",
+        dbgPrint("[Diagnostic] detour self-test: direct-memory RX transition failed 0x%X",
             executable);
         sceKernelMunmap(page, pageSize);
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
         return;
     }
 
@@ -1137,6 +1171,7 @@ static void diagnosticDetourSelfTest() {
     if (target() != 42) {
         dbgPrint("[Diagnostic] detour self-test: original scratch function failed");
         sceKernelMunmap(page, pageSize);
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
         return;
     }
 
@@ -1148,6 +1183,7 @@ static void diagnosticDetourSelfTest() {
     if (!result || !test.installed || !stub) {
         dbgPrint("[Diagnostic] detour self-test: ATTACH FAILED (no game memory changed)");
         sceKernelMunmap(page, pageSize);
+        sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
         return;
     }
 
@@ -1158,7 +1194,7 @@ static void diagnosticDetourSelfTest() {
 
     detourDetach(&test);
     if (test.installed) {
-        dbgPrint("[Diagnostic] detour self-test: DETACH FAILED; scratch page retained");
+        dbgPrint("[Diagnostic] detour self-test: DETACH FAILED; scratch direct memory retained");
         return;
     }
 
@@ -1168,11 +1204,13 @@ static void diagnosticDetourSelfTest() {
         restored ? "PASS" : "FAIL",
         restoredResult == 42 ? "PASS" : "FAIL", restoredResult);
     if (!restored || restoredResult != 42) {
-        dbgPrint("[Diagnostic] detour self-test: scratch page retained after restore failure");
+        dbgPrint("[Diagnostic] detour self-test: scratch direct memory retained after restore failure");
         return;
     }
 
     sceKernelMunmap(page, pageSize);
+    const int releaseResult = sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
+    dbgPrint("[Diagnostic] detour self-test: scratch direct-memory release=0x%X", releaseResult);
 }
 
 static void diagnosticListModules(const char* phase) {

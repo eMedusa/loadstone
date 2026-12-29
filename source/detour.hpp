@@ -9,6 +9,7 @@ typedef struct _GHSDK_Detour
     void* stubPtr;
     void* mapPtr;
     size_t mapSize;
+    int64_t mapPhysical;
     size_t patchSize;
     uint8_t original[DETOUR_MAX_PATCH];
     bool installed;

@@ -5,7 +5,7 @@
 #define DETOUR_JMP32_SIZE 5
 #define DETOUR_JMP64_SIZE 14
 
-#define DETOUR_MAP_SIZE 0x4000
+#define DETOUR_MAP_SIZE 0x10000
 
 typedef struct _GHSDK_DetourReloc
 {
@@ -186,36 +186,87 @@ static size_t detourAnalyze(uint64_t Address, size_t MinSize,
     return Total;
 }
 
-static void* detourMapNear(uint64_t Anchor, size_t Size)
+// Executable trampoline storage must come from direct memory. Anonymous
+// mmap allocations in a title process reject a later execute permission.
+static void* detourMapNear(uint64_t Anchor, size_t Size, int64_t* OutPhysical)
 {
-    uint64_t Low = (Anchor > DETOUR_REL32_RANGE) ? (Anchor - DETOUR_REL32_RANGE) : 0x10000ULL;
-    uint64_t High = Anchor + DETOUR_REL32_RANGE;
+    const size_t allocationSize = (Size + 0xFFFFULL) & ~0xFFFFULL;
+    const int64_t directSize = (int64_t)sceKernelGetDirectMemorySize();
+    int64_t physical = -1;
+    if (directSize <= 0) {
+        dbgPrint("[Detour] direct-memory size unavailable: 0x%llX",
+            (unsigned long long)directSize);
+        return nullptr;
+    }
 
-    for (uint64_t Step = 0x100000; Step < DETOUR_REL32_RANGE; Step += 0x100000)
-    {
-        uint64_t Hints[2];
-        Hints[0] = (Anchor + Step) & ~0xFFFFULL;
-        Hints[1] = (Anchor > Step) ? ((Anchor - Step) & ~0xFFFFULL) : 0;
+    const int allocationResult = sceKernelAllocateDirectMemory(
+        0, directSize, allocationSize, 0x10000, 12, &physical);
+    if (allocationResult != 0) {
+        dbgPrint("[Detour] direct-memory allocation failed size=0x%zX result=0x%X",
+            allocationSize, allocationResult);
+        return nullptr;
+    }
 
-        for (int i = 0; i < 2; i++)
-        {
+    const uint64_t Low = (Anchor > DETOUR_REL32_RANGE)
+        ? (Anchor - DETOUR_REL32_RANGE) : 0x1000000ULL;
+    const uint64_t High = Anchor + DETOUR_REL32_RANGE;
+
+    for (uint64_t Step = 0x100000; Step < DETOUR_REL32_RANGE; Step += 0x100000) {
+        const uint64_t Hints[2] = {
+            (Anchor + Step) & ~0xFFFFULL,
+            (Anchor > Step) ? ((Anchor - Step) & ~0xFFFFULL) : 0
+        };
+
+        for (int i = 0; i < 2; ++i) {
             if (Hints[i] < Low || Hints[i] >= High)
                 continue;
 
-            void* Addr = 0;
-            int res = sceKernelMmap((void*)Hints[i], Size, VM_PROT_READ | VM_PROT_WRITE, 0x1000 | 0x2, -1, 0, &Addr);
-
-            if (res < 0 || Addr == 0)
+            void* reserved = (void*)Hints[i];
+            const int reserveResult = sceKernelReserveVirtualRange(
+                &reserved, allocationSize, 0, 0x10000);
+            if (reserveResult != 0 || !reserved)
                 continue;
 
-            if ((uint64_t)Addr >= Low && (uint64_t)Addr < High)
-                return Addr;
+            const uint64_t address = (uint64_t)(uintptr_t)reserved;
+            if (address < Low || address + allocationSize > High) {
+                sceKernelMunmap(reserved, allocationSize);
+                continue;
+            }
 
-            sceKernelMunmap(Addr, Size);
+            void* mapped = reserved;
+            const int mapResult = sceKernelMapDirectMemory(
+                &mapped, allocationSize, VM_PROT_READ | VM_PROT_WRITE,
+                0x10, physical, 0x10000);
+            if (mapResult == 0 && mapped == reserved) {
+                memset(mapped, 0, allocationSize);
+                *OutPhysical = physical;
+                dbgPrint("[Detour] direct-memory trampoline mapped at %p physical=0x%llX size=0x%zX",
+                    mapped, (unsigned long long)physical, allocationSize);
+                return mapped;
+            }
+
+            if (mapResult == 0 && mapped)
+                sceKernelMunmap(mapped, allocationSize);
+            sceKernelMunmap(reserved, allocationSize);
         }
     }
 
-    return 0;
+    sceKernelReleaseDirectMemory(physical, allocationSize);
+    dbgPrint("[Detour] no direct-memory mapping available within rel32 range of 0x%llX",
+        (unsigned long long)Anchor);
+    return nullptr;
+}
+
+static void detourFreeMap(void* Address, size_t Size, int64_t Physical)
+{
+    if (!Address)
+        return;
+
+    const int unmapResult = sceKernelMunmap(Address, Size);
+    const int releaseResult = sceKernelReleaseDirectMemory(Physical, Size);
+    if (unmapResult != 0 || releaseResult != 0)
+        dbgPrint("[Detour] trampoline cleanup unmap=0x%X release=0x%X",
+            unmapResult, releaseResult);
 }
 
 static void detourBuildJump(uint8_t* Out, uint64_t At, uint64_t Destination, bool Absolute)
@@ -400,18 +451,12 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
             return 0;
     }
 
-    void* mapPtr = detourMapNear(functionPtr, DETOUR_MAP_SIZE);
-
-    if (!mapPtr)
-    {
-        int res = sceKernelMmap(0, DETOUR_MAP_SIZE, VM_PROT_READ | VM_PROT_WRITE, 0x1000 | 0x2, -1, 0, &mapPtr);
-
-        if (res < 0 || mapPtr == 0)
-        {
-            dbgPrint("[Detour] could not map stub for 0x%llX (0x%X)",
-                (unsigned long long)functionPtr, res);
-            return 0;
-        }
+    int64_t mapPhysical = -1;
+    void* mapPtr = detourMapNear(functionPtr, DETOUR_MAP_SIZE, &mapPhysical);
+    if (!mapPtr) {
+        dbgPrint("[Detour] could not allocate direct-memory trampoline for 0x%llX",
+            (unsigned long long)functionPtr);
+        return 0;
     }
 
     uint8_t* Stub = (uint8_t*)mapPtr;
@@ -425,7 +470,7 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
     {
         dbgPrint("[Detour] no rel32 path from 0x%llX to hook or bridge",
             (unsigned long long)functionPtr);
-        sceKernelMunmap(mapPtr, DETOUR_MAP_SIZE);
+        detourFreeMap(mapPtr, DETOUR_MAP_SIZE, mapPhysical);
         return 0;
     }
 
@@ -450,7 +495,7 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
             dbgPrint("[Detour] stub 0x%llX too far from 0x%llX to relocate +0x%zX",
                 (unsigned long long)(uintptr_t)Stub, (unsigned long long)functionPtr,
                 Relocs[i].Offset);
-            sceKernelMunmap(mapPtr, DETOUR_MAP_SIZE);
+            detourFreeMap(mapPtr, DETOUR_MAP_SIZE, mapPhysical);
             return 0;
         }
 
@@ -463,14 +508,14 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
     detourBuildJump(JumpBytes, (uint64_t)JumpBack, functionPtr + patchSize, true);
     if (!detourWriteVerified(JumpBack, JumpBytes, DETOUR_JMP64_SIZE))
     {
-        sceKernelMunmap(mapPtr, DETOUR_MAP_SIZE);
+        detourFreeMap(mapPtr, DETOUR_MAP_SIZE, mapPhysical);
         return 0;
     }
 
     detourBuildJump(JumpBytes, (uint64_t)Bridge, (uint64_t)hookPtr, true);
     if (!detourWriteVerified(Bridge, JumpBytes, DETOUR_JMP64_SIZE))
     {
-        sceKernelMunmap(mapPtr, DETOUR_MAP_SIZE);
+        detourFreeMap(mapPtr, DETOUR_MAP_SIZE, mapPhysical);
         return 0;
     }
 
@@ -483,7 +528,7 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
     {
         dbgPrint("[Detour] could not make trampoline executable at %p (0x%X)",
             mapPtr, stubProtection);
-        sceKernelMunmap(mapPtr, DETOUR_MAP_SIZE);
+        detourFreeMap(mapPtr, DETOUR_MAP_SIZE, mapPhysical);
         return 0;
     }
 
@@ -506,7 +551,7 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
         if (OutStub)
             *OutStub = 0;
 
-        sceKernelMunmap(mapPtr, DETOUR_MAP_SIZE);
+        detourFreeMap(mapPtr, DETOUR_MAP_SIZE, mapPhysical);
         return 0;
     }
     __builtin___clear_cache((char*)functionPtr, (char*)functionPtr + patchSize);
@@ -516,6 +561,7 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
     This->stubPtr = Stub;
     This->mapPtr = mapPtr;
     This->mapSize = DETOUR_MAP_SIZE;
+    This->mapPhysical = mapPhysical;
     This->patchSize = patchSize;
     This->installed = true;
 
@@ -546,7 +592,7 @@ void detourDetach(detour* This)
     protection.close();
     sceKernelUsleep(20000);
 
-    sceKernelMunmap(This->mapPtr, This->mapSize);
+    detourFreeMap(This->mapPtr, This->mapSize, This->mapPhysical);
 
     dbgPrint("[Detour] 0x%llX restored (%zu bytes)",
         (unsigned long long)(uintptr_t)This->functionPtr, This->patchSize);
