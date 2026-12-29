@@ -312,7 +312,11 @@ void detectAndNotifyGame()
             const bool function = executableFunctionCandidate(entry);
             dbgPrint("[Detect] %s named-mode checks: marker=%d DB executable=%d",
                 entry.label, marker, function);
-            if (marker && function)
+            // codmp.elf and codzm.elf are mode-specific main-module names.
+            // On PS5 the generic ui_multiplayer marker can be absent or not
+            // readable at plugin startup, so it is supporting evidence only
+            // when the executable name has already identified the mode.
+            if (function)
                 g_game = &entry;
             break;
         }
