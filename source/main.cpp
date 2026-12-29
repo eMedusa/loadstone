@@ -1,11 +1,5 @@
 #include "headers.hpp"
 #include "picker.hpp"
-#if __has_include(<dlfcn.h>)
-#include <dlfcn.h>
-#define LOADSTONE_HAS_DLFCN 1
-#else
-#define LOADSTONE_HAS_DLFCN 0
-#endif
 
 declareDetour(DB_FindXAssetHeader)
 
