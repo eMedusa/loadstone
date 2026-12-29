@@ -1233,15 +1233,15 @@ static void diagnosticDetourSelfTest() {
     memcpy(original, page, sizeof(original));
 
     __builtin___clear_cache((char*)page, (char*)page + pageSize);
-    // PS5 title-process probes have documented RW -> RWX as the supported
-    // direct-memory executable transition. Keep this permissive mapping
-    // confined to the disposable scratch page used by this self-test.
+    // Match the production trampoline's W^X transition: construct while RW,
+    // then request RX (never simultaneous writable + executable permissions).
+    // Keep this transition confined to the disposable scratch page.
     const int executable = sceKernelMprotect(
-        page, pageSize, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE);
-    dbgPrint("[Diagnostic] detour self-test: scratch RWX transition result=0x%X",
+        page, pageSize, VM_PROT_READ | VM_PROT_EXECUTE);
+    dbgPrint("[Diagnostic] detour self-test: scratch RX transition result=0x%X",
         executable);
     if (executable < 0) {
-        dbgPrint("[Diagnostic] detour self-test: direct-memory RWX transition failed 0x%X",
+        dbgPrint("[Diagnostic] detour self-test: direct-memory RX transition failed 0x%X",
             executable);
         sceKernelMunmap(page, pageSize);
         sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
