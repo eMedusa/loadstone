@@ -1113,10 +1113,18 @@ static void diagnosticDetourSelfTest() {
     }
 
     bool usedAppPool = false;
+    int ordinaryResult = INT32_MIN;
+    int appResult = INT32_MIN;
+    void* appAllocatorSymbol = nullptr;
+    dbgPrint("[Diagnostic] direct-memory size=0x%llX request range=0x0-0x%llX size=0x%zX align=0x10000 type=12",
+        (unsigned long long)directSize, (unsigned long long)directSize, pageSize);
     const int allocated = loadstoneAllocateDirectMemory(
-        0, directSize, pageSize, 0x10000, 12, &scratchPhysical, &usedAppPool);
+        0, directSize, pageSize, 0x10000, 12, &scratchPhysical, &usedAppPool,
+        &ordinaryResult, &appAllocatorSymbol, &appResult);
+    dbgPrint("[Diagnostic] allocator results: ordinary=0x%X app-symbol=%p app-result=0x%X",
+        ordinaryResult, appAllocatorSymbol, appResult);
     if (allocated != 0) {
-        dbgPrint("[Diagnostic] detour self-test: direct-memory allocation failed 0x%X",
+        dbgPrint("[Diagnostic] detour self-test: direct-memory allocation failed final=0x%X",
             allocated);
         return;
     }
