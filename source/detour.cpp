@@ -215,12 +215,16 @@ static void* detourMapNear(uint64_t Anchor, size_t Size, int64_t* OutPhysical)
     const uint64_t High = Anchor + DETOUR_REL32_RANGE;
 
     for (uint64_t Step = 0x100000; Step < DETOUR_REL32_RANGE; Step += 0x100000) {
-        const uint64_t Hints[2] = {
+        // PS5 title probes have verified executable direct-memory mappings
+        // at 0x70000000. Prefer that known-good low-address window when it is
+        // reachable by rel32; retain the anchor-relative candidates as fallback.
+        const uint64_t Hints[3] = {
+            0x70000000ULL,
             (Anchor + Step) & ~0xFFFFULL,
             (Anchor > Step) ? ((Anchor - Step) & ~0xFFFFULL) : 0
         };
 
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             if (Hints[i] < Low || Hints[i] >= High)
                 continue;
 
