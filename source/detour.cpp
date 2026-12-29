@@ -522,11 +522,13 @@ void* detourAttach(detour* This, uint64_t functionPtr, void* hookPtr, void** Out
         return 0;
     }
 
-    // PS5 enforces W^X: construct the trampoline while RW, then make it RX.
-    // Never request a simultaneous writable+executable mapping.
+    // Map direct memory RW first (execute-at-map is rejected by the kernel).
+    // In title processes, grant the full CPU RWX protection with mprotect;
+    // RX-only was rejected on the target console with EACCES.
     __builtin___clear_cache((char*)mapPtr, (char*)mapPtr + DETOUR_MAP_SIZE);
     const int stubProtection = sceKernelMprotect(
-        mapPtr, DETOUR_MAP_SIZE, VM_PROT_READ | VM_PROT_EXECUTE);
+        mapPtr, DETOUR_MAP_SIZE,
+        VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE);
     if (stubProtection < 0)
     {
         dbgPrint("[Detour] could not make trampoline executable at %p (0x%X)",
