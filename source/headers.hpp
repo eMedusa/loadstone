@@ -8,15 +8,17 @@
 
 #include <vector>
 
+#if __has_include(<dlfcn.h>)
+#include <dlfcn.h>
+#define LOADSTONE_HAS_DLFCN 1
+#else
+#define LOADSTONE_HAS_DLFCN 0
+#endif
+
 #include <orbis/libkernel.h>
 
-// A nexHEN PRX runs inside the title and may not own a direct-memory pool.
-// Fall back to the running application's pool when the ordinary allocator
-// rejects the request. Keep the import weak for SDKs that do not export it.
-extern "C" int sceKernelAllocateDirectMemoryForApp(
-    int64_t searchStart, int64_t searchEnd, size_t length,
-    size_t alignment, int memoryType, int64_t* physicalStart)
-    __attribute__((weak));
+// Resolve the title-pool allocator at runtime: importing it directly makes
+// OpenOrbis FSELF packaging fail on SDKs that do not export the symbol.
 
 static inline int loadstoneAllocateDirectMemory(
     int64_t searchStart, int64_t searchEnd, size_t length,
@@ -31,8 +33,18 @@ static inline int loadstoneAllocateDirectMemory(
     if (result == 0 || !sceKernelAllocateDirectMemoryForApp)
         return result;
 
-    const int appResult = sceKernelAllocateDirectMemoryForApp(
+#if LOADSTONE_HAS_DLFCN
+    using allocateForApp_t = int (*)(int64_t, int64_t, size_t, size_t, int, int64_t*);
+    const allocateForApp_t allocateForApp = (allocateForApp_t)dlsym(
+        RTLD_DEFAULT, "sceKernelAllocateDirectMemoryForApp");
+    if (!allocateForApp)
+        return result;
+
+    const int appResult = allocateForApp(
         searchStart, searchEnd, length, alignment, memoryType, physicalStart);
+#else
+    return result;
+#endif
     if (appResult == 0 && usedAppPool)
         *usedAppPool = true;
     return appResult;
