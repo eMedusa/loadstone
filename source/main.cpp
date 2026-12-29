@@ -1139,6 +1139,17 @@ static void diagnosticDetourSelfTest() {
         }
     }
     if (allocated != 0) {
+        scratchPhysical = -1;
+        const int mainPoolResult = sceKernelAllocateMainDirectMemory(
+            pageSize, 0x10000, 12, &scratchPhysical);
+        dbgPrint("[Diagnostic] main-pool allocator: size=0x%zX align=0x10000 type=12 result=0x%X physical=0x%llX",
+            pageSize, mainPoolResult, (unsigned long long)scratchPhysical);
+        if (mainPoolResult == 0) {
+            allocated = 0;
+            usedAppPool = false;
+        }
+    }
+    if (allocated != 0) {
         dbgPrint("[Diagnostic] detour self-test: direct-memory allocation failed final=0x%X",
             allocated);
         return;
