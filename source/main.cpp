@@ -1118,6 +1118,17 @@ static void diagnosticDetourSelfTest() {
     void* appAllocatorSymbol = nullptr;
     dbgPrint("[Diagnostic] direct-memory size=0x%llX request range=0x0-0x%llX size=0x%zX align=0x10000 type=12",
         (unsigned long long)directSize, (unsigned long long)directSize, pageSize);
+
+    // Query the largest contiguous free direct-memory range before attempting
+    // allocation. This is read-only and helps distinguish pool exhaustion
+    // from invalid allocator arguments or process restrictions.
+    off_t availableOffset = -1;
+    size_t availableSize = 0;
+    const int availableResult = sceKernelAvailableDirectMemorySize(
+        0, directSize, 0x10000, &availableOffset, &availableSize);
+    dbgPrint("[Diagnostic] available direct memory: result=0x%X offset=0x%llX size=0x%zX",
+        availableResult, (unsigned long long)availableOffset, availableSize);
+
     int allocated = loadstoneAllocateDirectMemory(
         0, directSize, pageSize, 0x10000, 12, &scratchPhysical, &usedAppPool,
         &ordinaryResult, &appAllocatorSymbol, &appResult);
