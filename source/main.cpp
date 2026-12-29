@@ -1124,8 +1124,13 @@ static void diagnosticDetourSelfTest() {
     // from invalid allocator arguments or process restrictions.
     off_t availableOffset = -1;
     size_t availableSize = 0;
-    const int availableResult = sceKernelAvailableDirectMemorySize(
-        0, directSize, 0x10000, &availableOffset, &availableSize);
+    // OpenOrbis declares these output parameters by value, but the exported
+    // API writes through pointers. Use the actual ABI without changing the SDK.
+    using availableDirectMemorySize_t = int32_t (*)(off_t, off_t, size_t, off_t*, size_t*);
+    const auto availableDirectMemorySize =
+        (availableDirectMemorySize_t)sceKernelAvailableDirectMemorySize;
+    const int availableResult = availableDirectMemorySize(
+        0, (off_t)directSize, 0x10000, &availableOffset, &availableSize);
     dbgPrint("[Diagnostic] available direct memory: result=0x%X offset=0x%llX size=0x%zX",
         availableResult, (unsigned long long)availableOffset, availableSize);
 
