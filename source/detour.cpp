@@ -235,6 +235,16 @@ static void* detourMapNear(uint64_t Anchor, size_t Size, int64_t* OutPhysical)
                 continue;
 
             const uint64_t address = (uint64_t)(uintptr_t)reserved;
+            // ReserveVirtualRange may move a hint to another free address.
+            // Only accept the exact candidate: otherwise the allocator can
+            // silently miss the intended executable window and hide why the
+            // subsequent protection transition fails.
+            if (address != Hints[i]) {
+                dbgPrint("[Detour] exact trampoline address unavailable requested=%p placed=%p",
+                    (void*)Hints[i], reserved);
+                sceKernelMunmap(reserved, allocationSize);
+                continue;
+            }
             if (address < Low || address + allocationSize > High) {
                 sceKernelMunmap(reserved, allocationSize);
                 continue;
