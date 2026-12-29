@@ -219,7 +219,7 @@ static void* detourMapNear(uint64_t Anchor, size_t Size, int64_t* OutPhysical)
         // at 0x70000000. Prefer that known-good low-address window when it is
         // reachable by rel32; retain the anchor-relative candidates as fallback.
         const uint64_t Hints[3] = {
-            0x70000000ULL,
+            Step == 0x100000 ? 0x70000000ULL : 0,
             (Anchor + Step) & ~0xFFFFULL,
             (Anchor > Step) ? ((Anchor - Step) & ~0xFFFFULL) : 0
         };
