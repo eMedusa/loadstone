@@ -1138,7 +1138,10 @@ static void diagnosticDetourSelfTest() {
     // Allocate strictly inside the exact contiguous range reported above.
     // Probe the common CPU/GPU memory types independently; retain the first
     // successful 64 KiB block for the scratch-only detour test.
-    const int memoryTypes[] = { 1, 3, 12 };
+    // Match production detourMapNear(), which allocates type 12.
+    // Testing type 1 first gave the scratch probe a different memory pool
+    // from the real trampoline and made the result misleading.
+    const int memoryTypes[] = { 12 };
     const off_t availableEnd = availableOffset >= 0 &&
         availableSize <= (size_t)INT64_MAX - (uint64_t)availableOffset
         ? availableOffset + (off_t)availableSize : 0;
@@ -1236,10 +1239,22 @@ static void diagnosticDetourSelfTest() {
     // Match the production trampoline's W^X transition: construct while RW,
     // then request RX (never simultaneous writable + executable permissions).
     // Keep this transition confined to the disposable scratch page.
+    void* protectionStart = nullptr;
+    void* protectionEnd = nullptr;
+    int protectionBefore = 0;
+    const int queryBefore = sceKernelQueryMemoryProtection(
+        page, &protectionStart, &protectionEnd, &protectionBefore);
+    dbgPrint("[Diagnostic] detour self-test: protection before RX query=0x%X prot=0x%X range=%p-%p",
+        queryBefore, protectionBefore, protectionStart, protectionEnd);
     const int executable = sceKernelMprotect(
         page, pageSize, VM_PROT_READ | VM_PROT_EXECUTE);
-    dbgPrint("[Diagnostic] detour self-test: scratch RX transition result=0x%X",
-        executable);
+    void* afterStart = nullptr;
+    void* afterEnd = nullptr;
+    int protectionAfter = 0;
+    const int queryAfter = sceKernelQueryMemoryProtection(
+        page, &afterStart, &afterEnd, &protectionAfter);
+    dbgPrint("[Diagnostic] detour self-test: scratch RX transition result=0x%X after-query=0x%X prot=0x%X range=%p-%p",
+        executable, queryAfter, protectionAfter, afterStart, afterEnd);
     if (executable < 0) {
         dbgPrint("[Diagnostic] detour self-test: direct-memory RX transition failed 0x%X",
             executable);
