@@ -1134,41 +1134,55 @@ static void diagnosticDetourSelfTest() {
     dbgPrint("[Diagnostic] available direct memory: result=0x%X offset=0x%llX size=0x%zX",
         availableResult, (unsigned long long)availableOffset, availableSize);
 
-    int allocated = loadstoneAllocateDirectMemory(
-        0, directSize, pageSize, 0x10000, 12, &scratchPhysical, &usedAppPool,
-        &ordinaryResult, &appAllocatorSymbol, &appResult);
-    dbgPrint("[Diagnostic] allocator results: ordinary=0x%X app-symbol=%p app-result=0x%X",
-        ordinaryResult, appAllocatorSymbol, appResult);
+    int allocated = INT32_MIN;
+    bool usedAppPool = false;
 
-    // A PS5 payload probe has measured this unbounded-search form working.
-    // Keep it as a scratch-only diagnostic fallback until title-context
-    // behavior is confirmed; do not change the production detour allocator yet.
-    if (allocated != 0) {
-        scratchPhysical = -1;
-        const int alternate = sceKernelAllocateDirectMemory(
-            0x100000, 0, pageSize, 0, 12, &scratchPhysical);
-        dbgPrint("[Diagnostic] alternate allocator: range=0x100000-0 align=0 type=12 result=0x%X physical=0x%llX",
-            alternate, (unsigned long long)scratchPhysical);
-        if (alternate == 0) {
-            allocated = 0;
-            usedAppPool = false;
+    // Allocate strictly inside the exact contiguous range reported above.
+    // Probe the common CPU/GPU memory types independently; retain the first
+    // successful 64 KiB block for the scratch-only detour test.
+    const int memoryTypes[] = { 1, 3, 12 };
+    const off_t availableEnd = availableOffset >= 0 &&
+        availableSize <= (size_t)INT64_MAX - (uint64_t)availableOffset
+        ? availableOffset + (off_t)availableSize : 0;
+
+    if (availableResult == 0 && availableSize >= pageSize && availableEnd > availableOffset) {
+        for (int memoryType : memoryTypes) {
+            scratchPhysical = -1;
+            const int result = sceKernelAllocateDirectMemory(
+                availableOffset, availableEnd, pageSize, 0x10000,
+                memoryType, (off_t*)&scratchPhysical);
+            dbgPrint("[Diagnostic] exact-range allocator: type=%d range=0x%llX-0x%llX result=0x%X physical=0x%llX",
+                memoryType, (unsigned long long)availableOffset,
+                (unsigned long long)availableEnd, result,
+                (unsigned long long)scratchPhysical);
+            if (result == 0) {
+                allocated = 0;
+                break;
+            }
+            allocated = result;
         }
+    } else {
+        allocated = availableResult != 0 ? availableResult : (int)0x80020016;
+        dbgPrint("[Diagnostic] exact-range allocator skipped: availability query failed or range too small");
     }
+
+    // If the ordinary allocator did not accept the reported range, test the
+    // main direct-memory allocator with the same common memory types.
     if (allocated != 0) {
-        scratchPhysical = -1;
-        // This OpenOrbis toolchain's header incorrectly declares the final
-        // output parameter as off_t instead of off_t*. The exported API uses
-        // an output pointer, matching the current OpenOrbis declaration.
         using allocateMainDirectMemory_t = int32_t (*)(size_t, size_t, int32_t, off_t*);
         const auto allocateMainDirectMemory =
             (allocateMainDirectMemory_t)sceKernelAllocateMainDirectMemory;
-        const int mainPoolResult = allocateMainDirectMemory(
-            pageSize, 0x10000, 12, (off_t*)&scratchPhysical);
-        dbgPrint("[Diagnostic] main-pool allocator: size=0x%zX align=0x10000 type=12 result=0x%X physical=0x%llX",
-            pageSize, mainPoolResult, (unsigned long long)scratchPhysical);
-        if (mainPoolResult == 0) {
-            allocated = 0;
-            usedAppPool = false;
+        for (int memoryType : memoryTypes) {
+            scratchPhysical = -1;
+            const int result = allocateMainDirectMemory(
+                pageSize, 0x10000, memoryType, (off_t*)&scratchPhysical);
+            dbgPrint("[Diagnostic] main-pool allocator: size=0x%zX align=0x10000 type=%d result=0x%X physical=0x%llX",
+                pageSize, memoryType, result, (unsigned long long)scratchPhysical);
+            if (result == 0) {
+                allocated = 0;
+                break;
+            }
+            allocated = result;
         }
     }
     if (allocated != 0) {
