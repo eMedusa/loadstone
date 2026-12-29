@@ -1140,8 +1140,14 @@ static void diagnosticDetourSelfTest() {
     }
     if (allocated != 0) {
         scratchPhysical = -1;
-        const int mainPoolResult = sceKernelAllocateMainDirectMemory(
-            pageSize, 0x10000, 12, &scratchPhysical);
+        // This OpenOrbis toolchain's header incorrectly declares the final
+        // output parameter as off_t instead of off_t*. The exported API uses
+        // an output pointer, matching the current OpenOrbis declaration.
+        using allocateMainDirectMemory_t = int32_t (*)(size_t, size_t, int32_t, off_t*);
+        const auto allocateMainDirectMemory =
+            (allocateMainDirectMemory_t)sceKernelAllocateMainDirectMemory;
+        const int mainPoolResult = allocateMainDirectMemory(
+            pageSize, 0x10000, 12, (off_t*)&scratchPhysical);
         dbgPrint("[Diagnostic] main-pool allocator: size=0x%zX align=0x10000 type=12 result=0x%X physical=0x%llX",
             pageSize, mainPoolResult, (unsigned long long)scratchPhysical);
         if (mainPoolResult == 0) {
