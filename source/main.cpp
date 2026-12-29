@@ -1190,16 +1190,18 @@ static void diagnosticDetourSelfTest() {
     dbgPrint("[Diagnostic] detour self-test: allocation source=%s",
         usedAppPool ? "title application pool" : "direct-memory pool");
 
-    // Keep the executable scratch mapping within 256 MiB of the title image.
-    // Some title processes restrict executable protection by virtual region;
-    // the previous 16 GiB test address was far outside the image's 2 GiB window.
+    // Use the fixed low-address window in which PS5 title probes have
+    // successfully made direct memory executable. It remains within rel32
+    // reach of this BO2 image (or the reserve check below rejects it).
     const uint64_t imageBase = getBaseAddress();
-    if (!imageBase || imageBase > UINT64_MAX - 0x10000000ULL - 0xFFFFULL) {
-        dbgPrint("[Diagnostic] detour self-test: invalid image base for near-image scratch mapping");
+    const uint64_t scratchHint = 0x70000000ULL;
+    if (!imageBase || imageBase <= scratchHint - 0x7FF00000ULL ||
+        imageBase >= scratchHint + 0x7FF00000ULL) {
+        dbgPrint("[Diagnostic] detour self-test: known executable window is outside rel32 range image=%p",
+            (void*)imageBase);
         sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
         return;
     }
-    const uint64_t scratchHint = (imageBase + 0x10000000ULL + 0xFFFFULL) & ~0xFFFFULL;
     void* page = (void*)scratchHint;
     dbgPrint("[Diagnostic] detour self-test: near-image scratch hint=%p image=%p",
         page, (void*)imageBase);
@@ -1250,10 +1252,10 @@ static void diagnosticDetourSelfTest() {
     int protectionAfter = 0;
     const int queryAfter = sceKernelQueryMemoryProtection(
         page, &afterStart, &afterEnd, &protectionAfter);
-    dbgPrint("[Diagnostic] detour self-test: scratch RX transition result=0x%X after-query=0x%X prot=0x%X range=%p-%p",
+    dbgPrint("[Diagnostic] detour self-test: scratch RWX transition result=0x%X after-query=0x%X prot=0x%X range=%p-%p",
         executable, queryAfter, protectionAfter, afterStart, afterEnd);
     if (executable < 0) {
-        dbgPrint("[Diagnostic] detour self-test: direct-memory RX transition failed 0x%X",
+        dbgPrint("[Diagnostic] detour self-test: direct-memory RWX transition failed 0x%X",
             executable);
         sceKernelMunmap(page, pageSize);
         sceKernelReleaseDirectMemory(scratchPhysical, pageSize);
