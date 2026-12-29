@@ -1232,9 +1232,9 @@ static void diagnosticDetourSelfTest() {
     memcpy(original, page, sizeof(original));
 
     __builtin___clear_cache((char*)page, (char*)page + pageSize);
-    // Match the production trampoline's W^X transition: construct while RW,
-    // then request RX (never simultaneous writable + executable permissions).
-    // Keep this transition confined to the disposable scratch page.
+    // Match the production title-process permission transition. The console
+    // rejected RX-only with EACCES; PS5 title probes report RWX (0x7) is granted
+    // after an initial RW direct-memory mapping. This is scratch memory only.
     void* protectionStart = nullptr;
     void* protectionEnd = nullptr;
     int protectionBefore = 0;
@@ -1243,7 +1243,8 @@ static void diagnosticDetourSelfTest() {
     dbgPrint("[Diagnostic] detour self-test: protection before RX query=0x%X prot=0x%X range=%p-%p",
         queryBefore, protectionBefore, protectionStart, protectionEnd);
     const int executable = sceKernelMprotect(
-        page, pageSize, VM_PROT_READ | VM_PROT_EXECUTE);
+        page, pageSize,
+        VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE);
     void* afterStart = nullptr;
     void* afterEnd = nullptr;
     int protectionAfter = 0;
