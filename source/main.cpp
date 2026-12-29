@@ -1135,13 +1135,11 @@ static void diagnosticDetourSelfTest() {
     int allocated = INT32_MIN;
 
 
-    // Allocate strictly inside the exact contiguous range reported above.
-    // Probe the common CPU/GPU memory types independently; retain the first
-    // successful 64 KiB block for the scratch-only detour test.
-    // Match production detourMapNear(), which allocates type 12.
-    // Testing type 1 first gave the scratch probe a different memory pool
-    // from the real trampoline and made the result misleading.
-    const int memoryTypes[] = { 12 };
+    // Type 12 is the production request, but the latest console log shows
+    // that it is rejected with EINVAL. Probe the previously successful type 1
+    // as a separate diagnostic so we can distinguish an invalid type from
+    // general direct-memory allocation failure. Do not change production yet.
+    const int memoryTypes[] = { 1, 3, 12 };
     const off_t availableEnd = availableOffset >= 0 &&
         availableSize <= (size_t)INT64_MAX - (uint64_t)availableOffset
         ? availableOffset + (off_t)availableSize : 0;
@@ -1165,6 +1163,26 @@ static void diagnosticDetourSelfTest() {
     } else {
         allocated = availableResult != 0 ? availableResult : (int)0x80020016;
         dbgPrint("[Diagnostic] exact-range allocator skipped: availability query failed or range too small");
+    }
+
+    // Separately exercise the production helper's title-app fallback for
+    // type 12. Log whether the export exists and both allocator return codes.
+    if (availableResult == 0 && availableEnd > availableOffset) {
+        int type12Ordinary = INT32_MIN;
+        int type12App = INT32_MIN;
+        void* type12Symbol = nullptr;
+        bool type12UsedApp = false;
+        int64_t type12Physical = -1;
+        const int type12Result = loadstoneAllocateDirectMemory(
+            availableOffset, availableEnd, pageSize, 0x10000, 12,
+            &type12Physical, &type12UsedApp, &type12Ordinary,
+            &type12Symbol, &type12App);
+        dbgPrint("[Diagnostic] type12 app-fallback: result=0x%X ordinary=0x%X app=0x%X symbol=%p used-app=%d physical=0x%llX",
+            type12Result, type12Ordinary, type12App, type12Symbol,
+            type12UsedApp, (unsigned long long)type12Physical);
+        if (type12Result == 0) {
+            sceKernelReleaseDirectMemory(type12Physical, pageSize);
+        }
     }
 
     // If the ordinary allocator did not accept the reported range, test the
