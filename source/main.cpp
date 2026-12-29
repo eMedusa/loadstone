@@ -1118,11 +1118,26 @@ static void diagnosticDetourSelfTest() {
     void* appAllocatorSymbol = nullptr;
     dbgPrint("[Diagnostic] direct-memory size=0x%llX request range=0x0-0x%llX size=0x%zX align=0x10000 type=12",
         (unsigned long long)directSize, (unsigned long long)directSize, pageSize);
-    const int allocated = loadstoneAllocateDirectMemory(
+    int allocated = loadstoneAllocateDirectMemory(
         0, directSize, pageSize, 0x10000, 12, &scratchPhysical, &usedAppPool,
         &ordinaryResult, &appAllocatorSymbol, &appResult);
     dbgPrint("[Diagnostic] allocator results: ordinary=0x%X app-symbol=%p app-result=0x%X",
         ordinaryResult, appAllocatorSymbol, appResult);
+
+    // A PS5 payload probe has measured this unbounded-search form working.
+    // Keep it as a scratch-only diagnostic fallback until title-context
+    // behavior is confirmed; do not change the production detour allocator yet.
+    if (allocated != 0) {
+        scratchPhysical = -1;
+        const int alternate = sceKernelAllocateDirectMemory(
+            0x100000, 0, pageSize, 0, 12, &scratchPhysical);
+        dbgPrint("[Diagnostic] alternate allocator: range=0x100000-0 align=0 type=12 result=0x%X physical=0x%llX",
+            alternate, (unsigned long long)scratchPhysical);
+        if (alternate == 0) {
+            allocated = 0;
+            usedAppPool = false;
+        }
+    }
     if (allocated != 0) {
         dbgPrint("[Diagnostic] detour self-test: direct-memory allocation failed final=0x%X",
             allocated);
