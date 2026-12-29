@@ -201,7 +201,7 @@ static void* detourMapNear(uint64_t Anchor, size_t Size, int64_t* OutPhysical)
 
     bool usedAppPool = false;
     const int allocationResult = loadstoneAllocateDirectMemory(
-        0, directSize, allocationSize, 0x10000, 12, &physical, &usedAppPool);
+        0, directSize, allocationSize, 0x10000, 0, &physical, &usedAppPool);
     if (allocationResult != 0) {
         dbgPrint("[Detour] direct-memory allocation failed size=0x%zX result=0x%X",
             allocationSize, allocationResult);
