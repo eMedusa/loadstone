@@ -1118,13 +1118,16 @@ static void diagnosticDetourSelfTest() {
         return;
     }
 
-    const int allocated = sceKernelAllocateDirectMemory(
-        0, directSize, pageSize, 0x10000, 12, &scratchPhysical);
+    bool usedAppPool = false;
+    const int allocated = loadstoneAllocateDirectMemory(
+        0, directSize, pageSize, 0x10000, 12, &scratchPhysical, &usedAppPool);
     if (allocated != 0) {
         dbgPrint("[Diagnostic] detour self-test: direct-memory allocation failed 0x%X",
             allocated);
         return;
     }
+    dbgPrint("[Diagnostic] detour self-test: allocation source=%s",
+        usedAppPool ? "title application pool" : "direct-memory pool");
 
     void* page = (void*)0x400000000ULL;
     const int reserved = sceKernelReserveVirtualRange(&page, pageSize, 0, 0x10000);

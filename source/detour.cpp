@@ -199,13 +199,16 @@ static void* detourMapNear(uint64_t Anchor, size_t Size, int64_t* OutPhysical)
         return nullptr;
     }
 
-    const int allocationResult = sceKernelAllocateDirectMemory(
-        0, directSize, allocationSize, 0x10000, 12, &physical);
+    bool usedAppPool = false;
+    const int allocationResult = loadstoneAllocateDirectMemory(
+        0, directSize, allocationSize, 0x10000, 12, &physical, &usedAppPool);
     if (allocationResult != 0) {
         dbgPrint("[Detour] direct-memory allocation failed size=0x%zX result=0x%X",
             allocationSize, allocationResult);
         return nullptr;
     }
+    if (usedAppPool)
+        dbgPrint("[Detour] allocated trampoline from title application pool");
 
     const uint64_t Low = (Anchor > DETOUR_REL32_RANGE)
         ? (Anchor - DETOUR_REL32_RANGE) : 0x1000000ULL;
